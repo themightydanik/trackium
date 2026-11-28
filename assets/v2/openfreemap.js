@@ -30,13 +30,37 @@
     }
   }
 
+  // MapLibre 4.7.1 can report idle after an absent tile or while rendering
+  // parent tiles. Match decoded tiles against the current native viewport.
+  function viewportState(gl) {
+    const cache = gl.style?.sourceCaches?.openmaptiles;
+    const source = gl.getSource('openmaptiles');
+    if (!cache || !source || !gl.isSourceLoaded('openmaptiles')) return null;
+    const needed = gl.transform.coveringTiles({
+      tileSize:source.tileSize,minzoom:source.minzoom,maxzoom:source.maxzoom,
+      roundZoom:source.roundZoom,reparseOverscaled:source.reparseOverscaled
+    });
+    const decoded = new Set();
+    for (const id of cache.getRenderableIds()) {
+      const tile = cache.getTileByID(id);
+      if (tile?.state === 'loaded' && tile.latestFeatureIndex?.rawTileData)
+        decoded.add(tile.tileID.canonical.key);
+    }
+    if (!needed.length || !needed.every(tile => decoded.has(tile.canonical.key))) return null;
+    return gl.queryRenderedFeatures().some(feature => feature.source === 'openmaptiles') ? 'ready' : 'empty';
+  }
+
   function create(container, theme, local) {
     const layer = root.L.layerGroup();
-    let renderer, gl, controller, timer, settingStyle, active = false, retried = false, currentTheme;
+    let renderer, gl, controller, timer, delay, settingStyle, active = false, retried = false, currentTheme;
     const status = value => { container.dataset.openMapState = value; };
-    const clearTimer = () => { clearTimeout(timer); timer = undefined; };
+    const clearTimers = () => {
+      clearTimeout(timer);
+      clearTimeout(delay);
+      timer = delay = undefined;
+    };
     const stop = () => {
-      clearTimer();
+      clearTimers();
       controller?.abort();
       controller = null;
       currentTheme = null;
@@ -51,17 +75,23 @@
       status('fallback');
     };
     const arm = attempt => {
-      if (!timer) timer = setTimeout(() => fail(attempt), 8000);
+      if (timer || !attempt) return;
+      delay = setTimeout(() => {
+        if (!active || controller !== attempt) return;
+        if (local) layer.addLayer(local);
+        status('delayed');
+      }, 650);
+      timer = setTimeout(() => fail(attempt), 20000);
     };
     async function updateTheme() {
       const nextTheme = theme();
       if (!active || nextTheme === currentTheme || container.dataset.openMapState === 'fallback') return;
-      clearTimer();
+      clearTimers();
       controller?.abort();
       const attempt = controller = new AbortController();
       currentTheme = nextTheme;
       settingStyle = true;
-      status('loading');
+      status(local && layer.hasLayer(local) ? 'delayed' : 'loading');
       arm(attempt);
       try {
         const url = request(origin + '/styles/' + (nextTheme === 'dark' ? 'dark' : 'liberty')).url;
@@ -79,7 +109,7 @@
           return;
         }
         renderer = root.TrackiumVectorBasemap.rendererLayer({
-          pane:'trackiumVectorRoads', interactive:false, renderWorldCopies:false, maxTileCacheSize:48,
+          pane:'trackiumVectorRoads', className:'trackium-openfreemap', interactive:false, renderWorldCopies:false, maxTileCacheSize:48,
           fadeDuration:0, padding:0, transformRequest:request, style,
           attribution:'<a href="https://openfreemap.org/">OpenFreeMap</a> · © ' +
             '<a href="https://openmaptiles.org/">OpenMapTiles</a> · © ' +
@@ -88,7 +118,8 @@
         renderer.on('add', () => {
           gl = renderer.getMaplibreMap();
           gl.getCanvas().tabIndex = -1;
-          gl.on('error', () => {
+          gl.on('error', event => {
+            if (event.error?.name === 'AbortError') return;
             const failed = controller;
             queueMicrotask(() => fail(failed));
           });
@@ -96,8 +127,11 @@
           gl.on('dataloading', () => arm(controller));
           gl.on('idle', () => {
             if (settingStyle || !gl?.isStyleLoaded()) return;
-            clearTimer();
-            status('ready');
+            const result = viewportState(gl);
+            if (!result) { arm(controller); return; }
+            clearTimers();
+            if (local) layer.removeLayer(local);
+            status(result);
           });
         });
         layer.addLayer(renderer);
@@ -108,8 +142,8 @@
     function reconnect() {
       if (!active || retried || container.dataset.openMapState !== 'fallback') return;
       retried = true;
-      if (local) layer.removeLayer(local);
-      status('loading');
+      // Keep the already useful local layer visible during this retry.
+      status('delayed');
       void updateTheme();
     }
     layer.on('add', () => {
