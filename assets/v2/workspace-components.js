@@ -290,15 +290,12 @@
   }
 
   let mapInstance = null, mapContainer = null, countries = null, mapStyle = '',
-    lastView = null, currentPage = null, syncRoadStyle = null, pickDraftStop = null;
+    currentPage = null, syncRoadStyle = null, pickDraftStop = null;
   const mapLayers = new Map();
+  const mapViews = new Map();
   function beforeRender(reset) {
     if (mapInstance) {
-      lastView = {
-        center: mapInstance.getCenter(),
-        zoom: mapInstance.getZoom(),
-        page: currentPage
-      };
+      mapViews.set(currentPage, {center: mapInstance.getCenter(), zoom: mapInstance.getZoom()});
       mapInstance.remove();
       syncRoadStyle = null;
       mapInstance = null;
@@ -306,7 +303,7 @@
       mapContainer = null;
       mapLayers.clear();
     }
-    if (reset) lastView = null;
+    if (reset) mapViews.clear();
   }
   function reportedPosition(device) {
     if (device.registry.enabled === false || device.status?.enabled === false) return null;
@@ -349,10 +346,13 @@
     }
     return Number.isFinite(distance) ? Math.round(distance) : null;
   }
+  function focusKyiv() {
+    if (currentPage === 'map' && mapInstance)
+      mapInstance.setView([50.4504, 30.5236], 13, {animate:false});
+  }
   function mountMap(data, page, fleet) {
     const el = document.getElementById('workspace-map');
     if (!el || !root.L || !root.TrackiumWorldMap) return;
-    currentPage = page;
     const style = getComputedStyle(document.documentElement),
       accent = style.getPropertyValue('--tc-accent').trim(),
       signalColor = fleet ? style.getPropertyValue('--tc-info').trim() : accent,
@@ -627,7 +627,11 @@
       mapLayers.delete(key);
     }
     if (fresh) {
-      if (lastView?.page === page) map.setView(lastView.center, lastView.zoom);
+      const savedView = mapViews.get(page);
+      if (savedView) map.setView(savedView.center, savedView.zoom);
+      // The authenticated map mounts after the first complete snapshot.
+      // Later snapshots reuse the same Leaflet host and leave its camera alone.
+      else if (fleet?.initiallyEmpty && !fleet.selected) focusKyiv();
       else if (bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 7 });
       map.invalidateSize();
       if (layoutLabels) layoutLabels();
@@ -671,6 +675,7 @@
     connection,
     beforeRender,
     mountMap,
+    focusKyiv,
     focusShipment(id) {
       focusMap(mapLayers.has('road:' + id) ? 'road:' + id : 'shipment:' + id);
     },

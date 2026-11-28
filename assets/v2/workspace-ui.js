@@ -622,7 +622,8 @@
       [['planned','Planned'],['calculated','Road route'],['observed','Reported GPS']].map(([key,label]) =>
         '<label><input type="checkbox" data-fleet-layer="' + key + '" ' + (layers[key] !== false ? 'checked' : '') + '>' +
         '<span>' + label + '</span></label>').join('') + '</fieldset>' +
-        '</div>' +
+        '<button type="button" class="button secondary" data-fleet-kyiv aria-controls="workspace-map">' +
+        'Go to Kyiv — Zhytomyr</button></div>' +
       (view.planner ? '<p class="planner-map-note">' + (view.planner.pick == null
         ? 'Dotted circles show draft stops. Dashed violet lines show the calculated preview.'
         : 'Choose a point on the map or press Enter to use the map center.') + '</p>' : '') +

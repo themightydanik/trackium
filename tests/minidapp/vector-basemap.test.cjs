@@ -116,3 +116,91 @@ test('decoded roadless tiles are ready and missing or corrupt tiles are unavaila
     } finally { await context.close(); }
   } finally { await stop(); }
 });
+
+test('Fleet Map opens an empty workspace at Kyiv and keeps camera ownership with the user', async () => {
+  const directory = process.env.TRACKIUM_A2_TILES;
+  const release = directory ? '20261124-kyiv-zhytomyr-lviv-rzeszow-z13' : 'synthetic-m1';
+  await start(undefined,null,{directory:directory || join(__dirname,'vector-tiles-fixture'),release});
+  try {
+    for (const width of [1440,390,320]) {
+      const source = {customer:true,empty:true,touch:width < 400,init:() => {
+        Object.defineProperty(window,'L',{configurable:true,set(leaflet) {
+          Object.defineProperty(window,'L',{value:leaflet,writable:true,configurable:true});
+          leaflet.Map.addInitHook(function() { window.reviewMap = this; });
+        }});
+      }};
+      const {page,context} = await fixturePage(width,'light',source);
+      try {
+        const host = page.locator('#workspace-map');
+        const button = page.getByRole('button',{name:'Go to Kyiv — Zhytomyr'});
+        const camera = () => page.evaluate(() => {
+          const map = window.reviewMap;
+          const point = map.getCenter();
+          return [point.lat,point.lng,map.getZoom()];
+        });
+        const kyiv = async () => {
+          const [lat,lon,zoom] = await camera();
+          assert.ok(Math.abs(lat-50.4504)<0.0002 && Math.abs(lon-30.5236)<0.0002);
+          assert.equal(zoom,13);
+        };
+        const shot = async name => {
+          if (process.env.TRACKIUM_A2_SCREENSHOTS)
+            await page.screenshot({path:join(process.env.TRACKIUM_A2_SCREENSHOTS,name+'.png')});
+        };
+        await kyiv();
+        if (directory) {
+          await page.waitForFunction(() => ['ready','partial'].includes(
+            document.querySelector('#workspace-map')?.dataset.vectorState));
+          const tile = await page.request.get(new URL('/app/assets/vector-tiles/'+release+'/13/4790/2762.pbf',page.url()).href);
+          assert.equal(tile.status(),200);
+          console.log('A2 width %d, initial vector state %s, tile HTTP %d',width,
+            await host.getAttribute('data-vector-state'),tile.status());
+        }
+        await shot('kyiv-light-'+width);
+        await host.focus();
+        await page.evaluate(() => { window.panFinished = new Promise(resolve => window.reviewMap.once('moveend',resolve)); });
+        await page.keyboard.press('ArrowLeft');
+        await page.evaluate(() => window.panFinished.then(() => {}));
+        const panned = await camera();
+        assert.ok(panned[1] < 30.52);
+        if (width === 1440) {
+          await page.waitForResponse(response => response.url().includes('/v1/shipments?') &&
+            response.ok(),{timeout:22000});
+          assert.deepEqual(await camera(),panned);
+          await page.locator('a[href="#dashboard"]').first().click();
+          await page.waitForFunction(() => location.hash === '#dashboard');
+          await button.waitFor({state:'detached'});
+          await host.waitFor();
+          await page.locator('a[href="#map"]').first().click();
+          await button.waitFor();
+          assert.deepEqual(await camera(),panned);
+        }
+        await page.evaluate(() => { window.originalMap = window.reviewMap; });
+        await page.getByText('Geographic overview',{exact:true}).click();
+        await button.focus();
+        await page.keyboard.press('Enter');
+        await kyiv();
+        assert.equal(await host.locator('.maplibregl-canvas').count(),0);
+        await page.getByText('Vector roads',{exact:true}).click();
+        await page.emulateMedia({colorScheme:'dark'});
+        if (directory) await page.waitForFunction(() => ['ready','partial'].includes(
+          document.querySelector('#workspace-map')?.dataset.vectorState));
+        await shot('kyiv-dark-'+width);
+        await page.getByRole('button',{name:'Full screen',exact:true}).click();
+        await button.click();
+        await kyiv();
+        assert.ok(await page.evaluate(() => window.originalMap === window.reviewMap));
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await shot('kyiv-fullscreen-'+width);
+        await page.keyboard.press('Escape');
+        await page.getByText('Geographic overview',{exact:true}).click();
+        await page.route('**/vector-tiles/**',route => route.abort());
+        await page.getByText('Vector roads',{exact:true}).click();
+        await host.and(page.locator('[data-vector-state="fallback"]')).waitFor();
+        assert.ok(await host.locator('.workspace-map-land').count());
+        assert.equal((source.errors || []).length,0);
+        await shot('kyiv-fallback-'+width);
+      } finally { await context.close(); }
+    }
+  } finally { await stop(); }
+});

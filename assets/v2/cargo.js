@@ -1090,7 +1090,10 @@
     server.watchRoadRoute(TrackiumRouteLifecycle.readAllowed(session) ? selected?.id : null);
     lifecycle.sync(routeScope, selected, session, server.state.roadRoute);
     if (fleet) fleet.lifecycle = lifecycle.view;
-    const mapFleet = fleet ? {selected:fleet.shipment,layers:fleet.layers || {},road:server.state.roadRoute,
+    const mapFleet = fleet ? {selected:fleet.shipment,
+      initiallyEmpty:!server.state.pages.shipments.cursor && !server.state.pages.shipments.next &&
+        server.state.data.shipments.length === 0,
+      layers:fleet.layers || {},road:server.state.roadRoute,
       comparison:fleet.lifecycle?.comparison?.routes, revisionDetail:fleet.lifecycle?.detail,draft:planner.draft,pick:planner.draft?.pick == null ? null : (coords,keyboard) => {
         const index = planner.draft.pick;
         planner.pick(coords);
@@ -1477,6 +1480,10 @@
       if (key === 'map-canvas') $('#fleet-toggle-map-canvas').focus({preventScroll:true});
       if (key === 'inspector' && !expanded)
         $('#fleet-inspector').scrollIntoView({block:'nearest'});
+      return;
+    }
+    if (target?.hasAttribute('data-fleet-kyiv') && page() === 'map') {
+      TrackiumComponents.focusKyiv();
       return;
     }
     if (target?.hasAttribute('data-fleet-fit')) {
