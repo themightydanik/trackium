@@ -631,7 +631,7 @@
       if (savedView) map.setView(savedView.center, savedView.zoom);
       // The authenticated map mounts after the first complete snapshot.
       // Later snapshots reuse the same Leaflet host and leave its camera alone.
-      else if (fleet?.initiallyEmpty && !fleet.selected) focusKyiv();
+      else if (fleet?.initiallyEmpty && !fleet.selected && document.documentElement.dataset.vectorTileRelease) focusKyiv();
       else if (bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 7 });
       map.invalidateSize();
       if (layoutLabels) layoutLabels();
