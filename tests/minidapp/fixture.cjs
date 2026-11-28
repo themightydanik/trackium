@@ -111,6 +111,12 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
       data = {generation:source.road ? 3 : 1,active_revision_id:source.road?.id ?? null,
         revisions:source.road ? [{id:source.road.id,state:'active',version:source.road.version,profile:source.road.calculation?.profile}]
           : source.proposed ? [{state:'proposed'}] : []};
+    else if (p === '/v1/shipments' && route.request().method() === 'POST' && source.createShipment) {
+      const result = source.createShipment(route.request().postDataJSON());
+      if (result.abort) await route.abort('failed');
+      else await route.fulfill({status:201,json:result.shipment});
+      return;
+    }
     else if (p === '/v1/shipments')
       data = {
         shipments: source.fleet || (source.empty

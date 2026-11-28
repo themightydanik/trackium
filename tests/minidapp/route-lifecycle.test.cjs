@@ -46,9 +46,10 @@ test('read-only history and bounded comparison keep the mint route and telemetry
       const {page,context} = await fixturePage(width,theme,source);
       try {
         await select(page);
+        await page.getByText('Route history',{exact:true}).click();
         const history = page.getByRole('region',{name:'Road route history'});
         await history.locator('.lifecycle-revisions').getByText('v1 · Superseded',{exact:true}).waitFor();
-        assert.equal(await page.getByRole('button',{name:'Plan from checkpoints'}).count(),0);
+        assert.equal(await page.getByRole('button',{name:'Edit route'}).count(),0);
         assert.equal(await history.getByRole('button',{name:/Approve|Activate/}).count(),0);
         await history.getByRole('button',{name:'Inspect v1'}).click();
         await history.getByText(/Superseded · 2026-01-01.*fixture-account/).waitFor();
@@ -100,20 +101,22 @@ test('proposal confirmation, retry and repeated clicks use one logical operation
     const {page,context} = await fixturePage(390,'light',source);
     try {
       await select(page);
-      await page.getByRole('button',{name:'Plan from checkpoints'}).click();
+      await page.getByRole('button',{name:'Edit route'}).click();
       await page.getByRole('button',{name:'Calculate route'}).click();
-      await page.getByRole('button',{name:'Propose route',exact:true}).click();
+      await page.getByRole('button',{name:'Save route proposal',exact:true}).click();
       const dialog = page.locator('#route-confirmation');
       await dialog.getByRole('button',{name:'Cancel'}).click();
       assert.equal(posts.length,0);
-      await page.getByRole('button',{name:'Propose route',exact:true}).click();
-      await dialog.getByRole('button',{name:'Propose route',exact:true}).evaluate(button => {
+      await page.getByRole('button',{name:'Save route proposal',exact:true}).click();
+      await dialog.getByRole('button',{name:'Save route proposal',exact:true}).evaluate(button => {
         button.click();
         button.click();
       });
       await page.getByText(/Proposal outcome unknown/).waitFor();
       assert.equal(posts.length,1);
+      await page.getByRole('group',{name:'Origin'}).getByText('Enter coordinates',{exact:true}).click();
       await page.getByRole('textbox',{name:'Origin latitude'}).fill('51.12');
+      await page.getByText('Route history',{exact:true}).click();
       await page.getByRole('button',{name:'Retry exact proposal'}).click();
       await dialog.getByRole('button',{name:'Retry proposal',exact:true}).click();
       await page.getByText('Existing proposal recovered.',{exact:true}).waitFor();
@@ -125,7 +128,7 @@ test('proposal confirmation, retry and repeated clicks use one logical operation
       source.role = 'viewer';
       await page.getByRole('button',{name:'Refresh',exact:true}).click();
       await page.locator('.fleet-planner').waitFor({state:'detached'});
-      await page.locator('.lifecycle-revisions').getByText('v1 · Proposed',{exact:true}).waitFor();
+      await page.locator('.lifecycle-revisions').getByText('v1 · Proposed',{exact:true}).waitFor({state:'attached'});
       assert.equal(await page.getByRole('region',{name:'Revision details'}).count(),0);
     } finally { await context.close(); }
   } finally { await stop(); }

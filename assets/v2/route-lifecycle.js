@@ -174,7 +174,7 @@
       if (!intent) return;
       confirmation = {context,intent};
       dialog.returnValue = '';
-      const title = kind === 'retry' ? 'Retry proposal' : kind === 'propose' ? 'Propose route' :
+      const title = kind === 'retry' ? 'Retry proposal' : kind === 'propose' ? 'Save route proposal' :
         kind === 'approve' ? 'Approve revision' : 'Activate revision';
       dialog.querySelector('#route-confirmation-content').innerHTML =
         '<h2 id="route-confirmation-title">' + title + '</h2><p>Shipment: ' + esc(context.shipment.name) + '</p>' + content;
@@ -249,12 +249,9 @@
     const options = rows.map(row => '<option value="' + esc(row.id) + '">v' + esc(row.version) +
       ' · ' + label(row.state) + '</option>').join('');
     return '<section class="fleet-lifecycle" aria-labelledby="route-history-title"><h3 id="route-history-title" tabindex="-1">Road route history</h3>' +
-      '<p role="status">' + esc(view.note || (view.waiting ? 'Loading revision details…' :
-        view.road?.status === 'unavailable' ? 'Route history unavailable. Refresh to retry.' : !history ? 'Waiting for route history.' : '')) + '</p>' +
+      '<p role="status">' + esc(view.waiting ? 'Loading revision details…' :
+        view.road?.status === 'unavailable' ? 'Route history unavailable. Refresh to retry.' : !history ? 'Waiting for route history.' : '') + '</p>' +
       (!history ? action('Refresh route history','refresh') : '') +
-      (view.uncertain ? '<p>' + (view.uncertain.here ? 'A proposal may already have been stored.' :
-        'Another shipment has an unresolved proposal in this session. Return to that shipment to retry it.') + '</p>' +
-        (view.uncertain.here && root.TrackiumRoutePlanner.allowed(view.session) ? action('Retry exact proposal','retry','',view.busy) : '') : '') +
       (history && !rows.length ? '<p>No revisions yet.</p>' : '') +
       (rows.length ? '<ul class="lifecycle-revisions">' + rows.map(row =>
         '<li data-view-key="revision:' + esc(row.id) + '"><strong>v' + esc(row.version) + ' · ' + esc(label(row.state)) +
@@ -277,8 +274,21 @@
   }
 
   root.TrackiumRouteLifecycle = {create,render,readAllowed,
+    nextAction(view) {
+      if (!view) return '';
+      const feedback = (view.note ? '<p role="status">' + esc(view.note) + '</p>' : '') +
+      (view.uncertain ? '<p>' + (view.uncertain.here ? 'A proposal may already have been stored.' :
+        'Another shipment has an unresolved proposal in this session. Return to that shipment to retry it.') + '</p>' +
+        (view.uncertain.here && root.TrackiumRoutePlanner.allowed(view.session) ? action('Retry exact proposal','retry','',view.busy) : '') : '');
+      const revision = view.road?.history?.revisions.find(row=>['proposed','approved'].includes(row.state));
+      if (!revision) return feedback;
+      const approve = revision.state === 'proposed';
+      return feedback + '<div class="fleet-next-route"><strong>' + label(revision.state) + ' · v' + esc(revision.version) +
+        '</strong>' + (!view.shipment.archived_at && manage(view.session) && !view.busy
+          ? action(approve ? 'Approve route' : 'Activate route',approve ? 'approve' : 'activate',revision.id) : '') + '</div>';
+    },
     proposal(view,draft) {
       return view?.road?.history && !view.uncertain && draft?.preview?.id !== view.submittedPreview && root.TrackiumRoutePlanner.allowed(view.session)
-        ? action('Propose route','propose','',view.busy) : '';
+        ? action('Save route proposal','propose','',view.busy) : '';
     }};
 })(window);

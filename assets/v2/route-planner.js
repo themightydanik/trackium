@@ -14,7 +14,7 @@
     return Number.isFinite(n) && n >= min && n <= max && Math.round(n*scale)/scale === n ? n : null;
   };
   function point(row) {
-    const latitude = number(row.latitude,-90,90,6), longitude = number(row.longitude,-180,180,6);
+    const latitude = number(row.latitude,-85,85,6), longitude = number(row.longitude,-180,180,6);
     return latitude === null || longitude === null ? null : {latitude,longitude};
   }
   const stopName = (index,length) => index === 0 ? 'Origin' : index === length-1 ? 'Destination' : 'Waypoint ' + index;
@@ -61,6 +61,7 @@
     return {
       get draft() { return draft; },
       close(force = false) {
+        if (!force && draft?.saveInput) return false;
         if (!draft) return true;
         if (!force && draft.dirty && !root.confirm('Discard the unsaved route draft?')) return false;
         invalidate();
@@ -70,7 +71,7 @@
       start(shipment, fromPlan, active) {
         const checkpoints = shipment.checkpoints?.length >= 2 ? shipment.checkpoints : shipment.route;
         const stops = active?.stops || (fromPlan ? checkpoints : []);
-        const rows = (stops || []).map(point).filter(Boolean);
+        const rows = (stops || []).flatMap(stop => point(stop) ? [{...point(stop),name:stop.name || ''}] : []);
         const vehicle = active?.calculation;
         draft = { shipment:shipment.id, rows:rows.length >= 2 && rows.length <= 10 ? rows : [blank(),blank()],
           profile:vehicle?.profile === 'truck' ? 'truck' : 'auto', truck:{...vehicle?.truck}, pick:null, dirty:false, preview:null, error:'', token:++serial };
@@ -79,24 +80,74 @@
           draft.error = 'The existing plan needs 2–10 valid stops to import. Start with the blank draft.';
         }
       },
-      edit(change) {
-        if (!draft) return;
-        invalidate();
+      startNew() {
+        this.start({id:null},false);
+        draft.name = '';
+        draft.device = '';
+        draft.conditions = {temperature_min_c:2,temperature_max_c:8,tolerance_c:1,max_deviation_m:1000};
+      },
+      edit(change, geometry = true) {
+        if (!draft || draft.saveInput) return;
+        if (geometry) {
+          draft.stale ||= Boolean(draft.preview);
+          invalidate();
+        }
         draft.dirty = true;
         change(draft);
         changed();
       },
-      pick(latlng) {
-        if (draft?.pick == null) return;
+      move(index, latlng) {
+        if (!draft?.rows[index]) return;
         this.edit(d => {
-          d.rows[d.pick] = {latitude:Math.max(-90,Math.min(90,latlng.lat)).toFixed(6),
-            longitude:((latlng.lng + 180) % 360 + 360) % 360 - 180};
-          d.rows[d.pick].longitude = d.rows[d.pick].longitude.toFixed(6);
+          Object.assign(d.rows[index], {
+            latitude:Math.max(-85,Math.min(85,latlng.lat)).toFixed(6),
+            longitude:((((latlng.lng + 180) % 360 + 360) % 360) - 180).toFixed(6)
+          });
           d.pick = null;
         });
       },
+      pick(latlng) {
+        if (draft?.pick != null) this.move(draft.pick,latlng);
+      },
+      async saveShipment(onSaved) {
+        if (!draft || draft.shipment || draft.saving || !draft.preview) return;
+        const owner = draft;
+        if (!owner.saveInput) {
+          if (!owner.name.trim() || !owner.device) {
+            owner.error = 'Enter a shipment name and select a device.';
+            return changed();
+          }
+          owner.saveInput = {
+            name:owner.name.trim(),device_id:owner.device,conditions:{...owner.conditions},
+            route:owner.preview.stops.map((position,i) => ({...position,
+              name:owner.rows[i].name?.trim() || stopName(i,owner.rows.length)})),
+            request_id:root.crypto.randomUUID()
+          };
+        }
+        owner.saving = true;
+        owner.error = '';
+        changed();
+        try {
+          const shipment = await request('/v1/shipments','POST',owner.saveInput);
+          if (draft !== owner) return;
+          owner.shipment = shipment.id;
+          owner.dirty = false;
+          owner.saveInput = null;
+          owner.saved = true;
+          onSaved(shipment);
+        } catch (error) {
+          if (draft !== owner) return;
+          const definitive = [400,403,404,422].includes(error.status);
+          if (definitive) owner.saveInput = null;
+          owner.error = definitive ? error.message :
+            'Shipment status is uncertain. Retry the same save before leaving this workspace.';
+        } finally {
+          owner.saving = false;
+          if (draft === owner) changed();
+        }
+      },
       async calculate() {
-        if (!draft || draft.pending) return;
+        if (!draft || draft.pending || draft.saveInput) return;
         let input;
         invalidate();
         try { input = payload(draft); }
@@ -114,6 +165,7 @@
               calculation.profile !== input.result.profile || !root.TrackiumComponents.routeGeometry(preview))
             throw Object.assign(new Error('Invalid route'),{code:'ROUTING_RESPONSE_INVALID'});
           owner.preview = preview;
+          owner.stale = false;
         } catch (error) {
           if (draft === owner && owner.pending === controller) owner.error = errorText(error);
         } finally {
@@ -128,17 +180,21 @@
   const button = (label, action, index, disabled = false) =>
     '<button type="button" class="button secondary" data-planner="' + action + '"' +
     (index === undefined ? '' : ' data-index="' + index + '"') + (disabled ? ' disabled' : '') + '>' + label + '</button>';
-  function render(draft, proposal = '') {
+  function render(draft, proposal = '', devices = [], active) {
     const preview = draft.preview?.calculation, route = preview?.route, graph = preview?.graph;
     const rows = draft.rows.map((row,i) => {
       const intermediate = i > 0 && i < draft.rows.length-1;
       const title = stopName(i,draft.rows.length);
       return '<fieldset class="planner-stop"><legend>' + title + '</legend>' +
-        '<div class="planner-coordinates">' + ['latitude','longitude'].map(key =>
+        '<label>Address or stop name<input class="text-input" maxlength="80" data-planner-name data-index="' + i +
+        '" value="' + esc(row.name || '') + '"></label>' +
+        '<p class="planner-point-status">' + (point(row) ? 'Location set' : 'Choose a location') + '</p>' +
+        '<details data-view-key="coordinates:' + i + '"><summary>Enter coordinates</summary><div class="planner-coordinates">' +
+        ['latitude','longitude'].map(key =>
           '<label>' + (key === 'latitude' ? 'Latitude' : 'Longitude') +
           '<input class="text-input" inputmode="decimal" aria-label="' + title + ' ' + key +
           '" data-planner-coordinate="' + key + '" data-index="' + i + '" value="' + esc(row[key]) + '"></label>').join('') +
-        '</div><div class="planner-actions">' + button(draft.pick === i ? 'Cancel map pick' : 'Pick on map','pick',i) +
+        '</div></details><div class="planner-actions">' + button(draft.pick === i ? 'Cancel map pick' : 'Pick on map','pick',i) +
         (intermediate ? button('Move up','up',i,i === 1) + button('Move down','down',i,i === draft.rows.length-2) +
           button('Remove waypoint','remove',i) : '') + '</div></fieldset>';
     }).join('');
@@ -151,16 +207,29 @@
     const duration = (minutes >= 60 ? Math.floor(minutes/60) + ' h ' : '') + minutes % 60 + ' min';
     const maneuvers = route?.legs.flatMap(leg => Array.isArray(leg.maneuvers) ? leg.maneuvers : []).slice(0,512) || [];
     return '<section class="fleet-planner" data-view-key="planner:' + draft.token + '" aria-labelledby="planner-title">' +
-      '<header><h2 id="planner-title">Road route planner</h2>' + button('Return to fleet view','close') + '</header>' +
-      '<form id="fleet-planner-form" novalidate>' + rows +
+      '<header><h2 id="planner-title">' + (draft.shipment ? 'Road route planner' : 'New shipment') +
+      '</h2>' + button('Return to fleet view','close',undefined,Boolean(draft.saveInput)) + '</header>' +
+      (draft.saved ? '<p role="status">Shipment saved as Draft.</p>' : '') +
+      (active ? '<p>Active v' + esc(active.version) + ' stays in use until another revision is activated.</p>' : '') +
+      '<form id="fleet-planner-form" novalidate><fieldset class="planner-fields"' + (draft.saveInput ? ' disabled' : '') + '>' +
+      (!draft.shipment ? '<label>Shipment name<input class="text-input" maxlength="120" id="planner-shipment-name" value="' +
+        esc(draft.name) + '"></label><label>Device<select class="text-input" id="planner-device" aria-label="Device"><option value="">Select a device</option>' +
+        devices.filter(d=>d.registry.enabled !== false).map(({registry})=>'<option value="' + esc(registry.id) + '"' +
+          (draft.device === registry.id ? ' selected' : '') + '>' + esc(registry.label) + '</option>').join('') +
+        '</select></label><details data-view-key="cargo-conditions"><summary>Cargo conditions</summary>' +
+        Object.entries({temperature_min_c:'Minimum temperature (°C)',temperature_max_c:'Maximum temperature (°C)',
+          tolerance_c:'Tolerance (°C)',max_deviation_m:'Deviation limit (m)'}).map(([key,label])=>
+          '<label>' + label + '<input class="text-input" type="number" step="any" data-planner-condition="' + key +
+          '" value="' + esc(draft.conditions[key]) + '"></label>').join('') + '</details>' : '') +
+      '<p>Address search is unavailable. Name each stop and set its location on the map or with coordinates.</p>' + rows +
       button('Add waypoint','add',undefined,draft.rows.length >= 10) +
       '<label class="planner-profile">Vehicle profile<select class="text-input" id="planner-profile">' +
       '<option value="auto"' + (draft.profile === 'auto' ? ' selected' : '') + '>Passenger car</option>' +
       '<option value="truck"' + (draft.profile === 'truck' ? ' selected' : '') + '>Truck</option></select></label>' + truck +
       '<div class="planner-actions"><button type="submit" class="button"' + (draft.pending ? ' disabled' : '') +
       '>' + (draft.pending ? 'Calculating…' : 'Calculate route') + '</button>' +
-      button('Reset draft','reset') + '</div><p role="status">' + esc(draft.error ||
-        (draft.pending ? 'Waiting for Gateway routing.' : '')) + '</p></form>' +
+      '</div></fieldset><p role="status">' + esc(draft.error ||
+        (draft.pending ? 'Waiting for Gateway routing.' : draft.stale ? 'Stops changed. Calculate a new route.' : '')) + '</p></form>' +
       (preview ? '<section aria-label="Calculated preview"><h3>Calculated preview</h3>' +
         '<strong>' + esc((route.distance_m/1000).toLocaleString(undefined,{maximumFractionDigits:1})) +
         ' km · ' + duration + ' estimated driving</strong> · ' +
@@ -168,7 +237,10 @@
         '<p>Driving estimate excludes traffic, border delays and mandatory rests.</p>' +
         (preview.profile === 'truck' ? '<p class="fleet-warning">Truck restrictions may be incomplete. Verify legal clearance independently.</p>' : '') +
         (preview.warnings?.includes('COVERAGE_MAY_BE_INCOMPLETE') ? '<p class="fleet-warning">Road network coverage may be incomplete.</p>' : '') +
-        button('Fit preview','fit') + proposal +
+        button('Fit preview','fit') +
+        (!draft.shipment ? button(draft.saving ? 'Saving…' : draft.saveInput ? 'Retry shipment save' : 'Save shipment',
+          'save',undefined,draft.saving) : proposal) +
+        (active ? '<p>Compare with Active v' + esc(active.version) + ' on the map. Violet is the preview.</p>' : '') +
         '<details><summary>Preview stops</summary><ol>' + draft.preview.stops.map((stop,index,stops) =>
           '<li>' + stopName(index,stops.length) + ' · ' + stop.latitude + ', ' + stop.longitude + '</li>').join('') +
         '</ol></details>' +

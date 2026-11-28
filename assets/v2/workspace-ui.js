@@ -647,6 +647,7 @@
       map(data,true,true) + '</section>';
     const explorer = '<aside class="fleet-manifest" id="fleet-explorer" aria-labelledby="fleet-manifest-heading">' +
       '<h2 id="fleet-manifest-heading">Fleet Explorer <span>' + data.shipments.length + '</span></h2>' +
+      (planner.allowed(state.session) ? '<button type="button" class="button" data-planner="new">+ New shipment</button>' : '') +
       '<label class="sr-only" for="fleet-query">Search shipments or devices</label><input id="fleet-query" class="text-input" type="search" placeholder="Search shipments or devices" value="' +
       esc(view.fleetQuery || '') + '"><label class="sr-only" for="fleet-filter">Shipment status</label>' +
       '<select class="text-input" id="fleet-filter">' + statuses.map(key => '<option value="' + key + '"' +
@@ -670,18 +671,23 @@
       '</div><button type="button" class="button secondary fleet-sheet-toggle" data-fleet-panel="inspector" ' +
       'aria-controls="fleet-inspector-body" aria-expanded="' + (view.fleetInspector ?? !matchMedia('(max-width: 1000px)').matches) +
       '">Details</button></header><div id="fleet-inspector-body">' +
+      (view.planner ? planner.render(view.planner,
+        root.TrackiumRouteLifecycle.proposal(view.lifecycle,view.planner),data.devices,road?.revision) :
       (selected ? '<div class="fleet-context-actions">' +
-        (!selected.archived_at && planner.allowed(state.session) && !view.planner ? '<button type="button" class="button secondary" data-planner="import">Plan from checkpoints</button>' +
-          '<button type="button" class="button secondary" data-planner="blank">Start blank route</button>' +
-          (C.roadGeometry(road?.revision) ? '<button type="button" class="button secondary" data-planner="active">Edit active road as draft</button>' : '') : '') +
+        (!selected.archived_at && planner.allowed(state.session) ?
+          '<button type="button" class="button" data-planner="' +
+          (C.roadGeometry(road?.revision) ? 'active' : 'import') + '">Edit route</button>' +
+          '<details data-view-key="route-options"><summary>Route editing options</summary>' +
+          '<button type="button" class="button secondary" data-planner="blank">Start blank route</button></details>' : '') +
         '<button class="button secondary" type="button" data-fleet-fit>Fit shipment</button>' +
         action('Shipment details','view-shipment',selected.id) + shipmentWorkspaceActions(selected,state) + '</div>' : '') +
       '<div class="fleet-context-grid"><div><h3>Calculated road route</h3>' + fleetRoute(road,selected,state.session.customer) +
       '</div><div><h3>Planned checkpoints</h3>' + (selected ? routeStrip(arr(selected.checkpoints?.length ? selected.checkpoints : selected.route)) :
         '<p>Select a shipment to see its planned stops.</p>') +
-      (linked ? '<h3>' + esc(linked.registry.label) + '</h3>' + deviceFacts(linked) + movement : '') + '</div></div>' + events + '</div></section>' +
-      (view.planner ? planner.render(view.planner,root.TrackiumRouteLifecycle.proposal(view.lifecycle,view.planner)) : '') +
-      root.TrackiumRouteLifecycle.render(view.lifecycle) +
+      (linked ? '<h3>' + esc(linked.registry.label) + '</h3>' + deviceFacts(linked) + movement : '') + '</div></div>' + events) +
+      root.TrackiumRouteLifecycle.nextAction(view.lifecycle) +
+      (view.lifecycle ? '<details class="fleet-history" data-view-key="fleet-history"><summary>Route history</summary>' +
+        root.TrackiumRouteLifecycle.render(view.lifecycle) + '</details>' : '') + '</div></section>' +
       '<details class="fleet-directory"><summary>Device observations · ' + data.devices.length + '</summary>' +
       (data.devices.length ? '<ul class="geo-directory">' + data.devices.map(d =>
         '<li data-view-key="geo:' + esc(d.registry.id) + '"><span class="ops-glyph">' + glyph('devices') +

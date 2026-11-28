@@ -35,7 +35,7 @@
     }
     let specialized = false;
     const shipmentViews = {};
-    let loadedShipmentView = '';
+    let loadedShipmentView = '', revealedShipment = null;
     let csrf = '',
       generation = 0,
       refreshSerial = 0,
@@ -66,6 +66,7 @@
       state.error = message;
       csrf = '';
       loadedShipmentView = '';
+      revealedShipment = null;
       for (const key of Object.keys(shipmentViews)) delete shipmentViews[key];
       clearTimeout(timer);
     }
@@ -190,6 +191,14 @@
         ]);
         const current = () => version === generation && serial === refreshSerial;
         const details = await readBatches(shipments.shipments, (s) => request('/v1/shipments/' + s.id), current);
+        if (route === 'map' && shipmentView === 'working' && revealedShipment &&
+            !details.some(item=>item.id === revealedShipment)) {
+          const pinned = await request('/v1/shipments/' + revealedShipment).catch(error => {
+            if (error.status === 404) return null;
+            throw error;
+          });
+          if (pinned && !pinned.archived_at && ['draft','active','delivered'].includes(pinned.status)) details.unshift(pinned);
+        }
         const deviceDetails = await readBatches(
           devices.devices, async (d) => ({
             registry: d,
@@ -438,6 +447,7 @@
         await request(path, method, input);
         await refresh();
       },
+      revealShipment(id) { revealedShipment = id; },
       async setShipmentView(page, view) {
         shipmentViews[page] = view;
         await refresh();

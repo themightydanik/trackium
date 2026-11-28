@@ -1008,7 +1008,7 @@
       }
       if (candidate !== cursor) parent.insertBefore(candidate, cursor);
       cursor = candidate.nextSibling;
-      if (candidate.nodeType === Node.ELEMENT_NODE && candidate.matches('[data-planner-coordinate],[data-planner-truck]') &&
+      if (candidate.nodeType === Node.ELEMENT_NODE && candidate.matches('[data-planner-coordinate],[data-planner-truck],[data-planner-name],[data-planner-condition],#planner-shipment-name') &&
           candidate.value !== next.value) candidate.value = next.value;
       if (candidate.isEqualNode(next)) continue;
       if (candidate.nodeType !== Node.ELEMENT_NODE) {
@@ -1076,8 +1076,9 @@
       (serverViews[renderedPage] ||= {}).scroll = window.scrollY;
     const fleet = lite && current === 'map' && server.state.connected && !state.demo && server.state.data
       ? (serverViews.map ||= {}) : null;
-    if (fleet && !server.state.data.shipments.some(s => s.id === fleet.shipment)) fleet.shipment = null;
-    if (planner.draft && (!fleet || fleet.shipment !== planner.draft.shipment ||
+    if (fleet && !server.state.data.shipments.some(s => s.id === fleet.shipment) &&
+        !(planner.draft?.saved && fleet.shipment === planner.draft.shipment)) fleet.shipment = null;
+    if (planner.draft && (!fleet || (fleet.shipment || null) !== planner.draft.shipment ||
         server.state.data.shipments.some(s => s.id === fleet.shipment && s.archived_at) ||
         !TrackiumRoutePlanner.allowed(server.state.session))) planner.close(true);
     if (fleet) fleet.planner = planner.draft;
@@ -1095,10 +1096,11 @@
       initiallyEmpty:!server.state.pages.shipments.cursor && !server.state.pages.shipments.next &&
         server.state.data.shipments.length === 0,
       layers:fleet.layers || {},road:server.state.roadRoute,
-      comparison:fleet.lifecycle?.comparison?.routes, revisionDetail:fleet.lifecycle?.detail,draft:planner.draft,pick:planner.draft?.pick == null ? null : (coords,keyboard) => {
+      comparison:fleet.lifecycle?.comparison?.routes, revisionDetail:fleet.lifecycle?.detail,draft:planner.draft,
+      move:(index,coords,token) => { if (planner.draft?.token === token) planner.move(index,coords); },pick:planner.draft?.pick == null ? null : (coords,keyboard) => {
         const index = planner.draft.pick;
         planner.pick(coords);
-        if (keyboard) $('[data-planner-coordinate="latitude"][data-index="' + index + '"]')?.focus();
+        if (keyboard) $('[data-planner="pick"][data-index="' + index + '"]')?.focus();
         document.querySelector('#fleet-planner-form')?.scrollIntoView({block:'nearest'});
       }} : null;
     const sameContext = renderedIdentity === identity && renderedPage === current;
@@ -1971,9 +1973,29 @@
   });
   function handlePlanner(target) {
     const action = target.dataset.planner;
+    const view = (serverViews.map ||= {});
+    if (action === 'new') {
+      if (!planner.close()) return;
+      view.shipment = null;
+      view.fleetInspector = true;
+      planner.startNew();
+      render(true);
+      $('#planner-shipment-name')?.focus();
+      return;
+    }
+    if (action === 'save') {
+      void planner.saveShipment(shipment => {
+        view.shipment = shipment.id;
+        view.fleetFilter = 'working';
+        server.revealShipment(shipment.id);
+        void server.setShipmentView('map','working');
+      });
+      return;
+    }
     const shipment = server.state.data?.shipments.find(entry => entry.id === serverViews.map?.shipment);
-    if (!shipment) return;
-    if (['import','active','blank','reset'].includes(action)) {
+    if ((!shipment && !planner.draft) || shipment?.archived_at) return;
+    if (['import','active','blank'].includes(action)) {
+      if (!shipment) return;
       const road = server.state.roadRoute;
       const active = action === 'active' && road?.id === shipment.id && road.revision?.state === 'active' ? road.revision : null;
       if ((action === 'active' && !active) || !planner.close()) return;
@@ -2000,7 +2022,10 @@
     if (action === 'pick' && planner.draft.rows[index]) {
       planner.draft.pick = planner.draft.pick === index ? null : index;
       render(true);
-      if (planner.draft.pick !== null) $('#workspace-map')?.focus();
+      if (planner.draft.pick !== null) {
+        $('#workspace-map')?.focus({preventScroll:true});
+        $('#workspace-map')?.scrollIntoView({block:'nearest'});
+      }
       return;
     }
     const last = planner.draft.rows.length - 1;
@@ -2016,7 +2041,8 @@
   }
   function selectFleetShipment(id) {
     const view = (serverViews.map ||= {});
-    if (view.shipment !== id && !planner.close()) return false;
+    if ((view.shipment !== id || planner.draft?.shipment === null) && !planner.close()) return false;
+    if (view.shipment !== id) server.revealShipment(null);
     if (id && view.shipment !== id) view.fleetInspector = true;
     view.shipment = id;
     render(true);
@@ -2034,6 +2060,19 @@
     if (page() === 'map' && TrackiumRoutePlanner.allowed(server.state.session)) void planner.calculate();
   });
   document.addEventListener('input', function (event) {
+    const field = event.target;
+    if (planner.draft && field.id === 'planner-shipment-name') {
+      planner.edit(d=>{d.name = field.value;},false);
+      return;
+    }
+    if (planner.draft && field.hasAttribute('data-planner-name')) {
+      planner.edit(d=>{d.rows[field.dataset.index].name = field.value;},false);
+      return;
+    }
+    if (planner.draft && field.dataset.plannerCondition) {
+      planner.edit(d=>{d.conditions[field.dataset.plannerCondition] = field.valueAsNumber;},false);
+      return;
+    }
     if (planner.draft && event.target.dataset.plannerCoordinate) {
       const {index,plannerCoordinate} = event.target.dataset;
       planner.edit(d => { d.rows[index][plannerCoordinate] = event.target.value; });
@@ -2078,6 +2117,10 @@
       (serverViews[key] ||= {})[fleet ? 'fleetFilter' : 'workspaceFilter'] = event.target.value;
       render(true);
       if (server.state.session?.customer) void server.setShipmentView(key,event.target.value);
+      return;
+    }
+    if (event.target.id === 'planner-device' && planner.draft) {
+      planner.edit(d=>{d.device = event.target.value;},false);
       return;
     }
     if (event.target.id === 'planner-profile' && planner.draft) {
@@ -2150,7 +2193,7 @@
   });
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   window.addEventListener('beforeunload', event => {
-    if (planner.draft?.dirty) { event.preventDefault(); event.returnValue = ''; }
+    if (planner.draft?.dirty || planner.draft?.saveInput) { event.preventDefault(); event.returnValue = ''; }
   });
   window.addEventListener('hashchange', () => {
     if (page() !== 'map' && !planner.close()) {

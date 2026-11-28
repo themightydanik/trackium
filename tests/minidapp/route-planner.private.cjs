@@ -73,7 +73,8 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
     const writes = [];
     page.on('request',req => { if (!['GET','HEAD'].includes(req.method())) writes.push(new URL(req.url()).pathname); });
     await page.locator('.fleet-manifest-list button').filter({hasText:'Road planner acceptance'}).click();
-    await page.getByRole('button',{name:'Plan from checkpoints'}).click();
+    await page.getByRole('button',{name:'Edit route'}).click();
+    await page.locator('.planner-stop details').evaluateAll(items=>items.forEach(item=>{item.open=true;}));
     const calculated = page.waitForResponse(response => new URL(response.url()).pathname === '/v1/routes/calculate');
     await page.getByRole('button',{name:'Calculate route'}).click();
     const response = await calculated;
@@ -117,14 +118,16 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
       await dialog.getByRole('button',{name:title,exact:true}).click();
     }
     async function preview(tab) {
-      await tab.getByRole('button',{name:'Plan from checkpoints'}).click();
+      await tab.getByRole('button',{name:'Edit route'}).click();
+      await tab.locator('.planner-stop details').evaluateAll(items=>items.forEach(item=>{item.open=true;}));
       await tab.getByRole('button',{name:'Calculate route'}).click();
       await tab.getByRole('region',{name:'Calculated preview'}).waitFor();
     }
     await preview(page);
-    await page.getByRole('button',{name:'Propose route',exact:true}).click();
-    await confirm(page,'Propose route');
+    await page.getByRole('button',{name:'Save route proposal',exact:true}).click();
+    await confirm(page,'Save route proposal');
     await page.getByText(/Proposal outcome unknown/).waitFor();
+    await page.getByText('Route history',{exact:true}).click();
     await page.getByRole('button',{name:'Retry exact proposal'}).click();
     await confirm(page,'Retry proposal');
     await page.getByText('Existing proposal recovered.',{exact:true}).waitFor();
@@ -132,7 +135,7 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
     assert.ok(writesToB3[0].request_id);
     assert.deepEqual(Object.keys(writesToB3[0].calculation).sort(),['destination','origin','profile','waypoints']);
     await page.getByText('v1 · Proposed',{exact:true}).first().waitFor();
-    assert.equal(await page.getByRole('button',{name:'Approve v1'}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Approve route'}).count(),0);
     const routes = shipmentPath + '/road-routes';
     const firstHistory = await dispatcher.call(routes);
     const [first] = firstHistory.payload.revisions;
@@ -141,33 +144,36 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
 
     await owner.page.reload();
     await owner.page.locator('.fleet-manifest-list button').filter({hasText:'Road planner acceptance'}).click();
-    await owner.page.getByRole('button',{name:'Approve v1'}).click();
+    await owner.page.getByRole('button',{name:'Approve route'}).click();
 
     // Change history behind the confirmation dialog to force a stale approval.
     await page.getByRole('button',{name:'Return to fleet view'}).click();
-    await page.getByRole('button',{name:'Plan from checkpoints'}).click();
+    await page.getByRole('button',{name:'Edit route'}).click();
+    await page.locator('.planner-stop details').evaluateAll(items=>items.forEach(item=>{item.open=true;}));
     await page.getByLabel('Vehicle profile').selectOption('truck');
     for (const [label,value] of [['Height','3.9'],['Width','2.5'],['Length','16'],['Gross weight','35'],['Axle load','10']])
       await page.getByRole('textbox',{name:new RegExp(label)}).fill(value);
     await page.getByRole('button',{name:'Calculate route'}).click();
     await page.getByRole('region',{name:'Calculated preview'}).waitFor();
-    await page.getByRole('button',{name:'Propose route',exact:true}).click();
-    await confirm(page,'Propose route');
+    await page.getByRole('button',{name:'Save route proposal',exact:true}).click();
+    await confirm(page,'Save route proposal');
     await page.getByText('v2 · Proposed',{exact:true}).first().waitFor();
     assert.notEqual(writesToB3[0].request_id,writesToB3[2].request_id);
     await confirm(owner.page,'Approve revision');
     await owner.page.getByText(/Another operator changed/).waitFor();
     await owner.page.getByText('v2 · Proposed',{exact:true}).first().waitFor();
-    await owner.page.getByRole('button',{name:'Approve v1'}).click();
+    const history = owner.page.getByText('Route history',{exact:true});
+    if (!await history.evaluate(summary=>summary.parentElement.open)) await history.click();
+    await owner.page.getByRole('button',{name:'Approve v1',exact:true}).click();
     await confirm(owner.page,'Approve revision');
-    await owner.page.getByRole('button',{name:'Activate v1'}).waitFor();
+    await owner.page.getByRole('button',{name:'Activate v1',exact:true}).waitFor();
     assert.equal((await owner.call(routes + '/active')).payload.revision,null);
-    await owner.page.getByRole('button',{name:'Activate v1'}).click();
+    await owner.page.getByRole('button',{name:'Activate v1',exact:true}).click();
     await confirm(owner.page,'Activate revision');
     await owner.page.getByText('v1 · Active',{exact:true}).first().waitFor();
-    await owner.page.getByRole('button',{name:'Approve v2'}).click();
+    await owner.page.getByRole('button',{name:'Approve route'}).click();
     await confirm(owner.page,'Approve revision');
-    await owner.page.getByRole('button',{name:'Activate v2'}).waitFor();
+    await owner.page.getByRole('button',{name:'Activate route'}).waitFor();
     const ready = await owner.call(routes);
     assert.equal(ready.payload.generation,5);
     const second = ready.payload.revisions[0];
@@ -178,7 +184,7 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
     assert.equal((await admin.call(routes)).status,404);
     assert.equal((await owner.call('/v1/account/invite',{email:admin.email,role:'admin'})).status,200);
     assert.equal((await admin.call('/v1/account/accept',{code:codeFor(admin.email,'invite')})).status,200);
-    await owner.page.getByRole('button',{name:'Activate v2'}).click();
+    await owner.page.getByRole('button',{name:'Activate route'}).click();
     const activationDialog = owner.page.locator('#route-confirmation');
     await activationDialog.getByText(/Replace the active planning route v1/).waitFor();
     await activationDialog.getByText('Distance delta',{exact:true}).waitFor();
@@ -198,6 +204,7 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
     assert.equal(old.payload.revision.calculation.route.distance_m,2830);
     assert.equal((await owner.call(routes + '/' + second.id)).payload.revision.audit.at(-1).state,'active');
 
+    if (!await history.evaluate(summary=>summary.parentElement.open)) await history.click();
     await owner.page.getByLabel('Base revision').selectOption(first.id);
     await owner.page.getByLabel('Target revision').selectOption(second.id);
     await owner.page.getByRole('button',{name:'Compare revisions'}).click();
