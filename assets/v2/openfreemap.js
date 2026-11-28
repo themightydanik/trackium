@@ -17,16 +17,78 @@
     return {url:target.href, credentials:'omit', referrerPolicy:'no-referrer'};
   }
 
-  function tuneDark(style) {
-    const roads = {
-      highway_minor:'#414953', highway_major_inner:'#566171', highway_major_subtle:'#495565',
-      highway_major_casing:'#313842', highway_motorway_casing:'#404750'
+  function tuneStyle(style, theme) {
+    const dark = theme === 'dark';
+    if (dark && !style.layers.some(layer => layer['source-layer'] === 'poi')) {
+      style.layers.push({
+        id:'trackium-transit-label',type:'symbol',source:'openmaptiles','source-layer':'poi',minzoom:14,
+        filter:['in',['get','class'],['literal',['airport','bus','rail']]],
+        layout:{'text-field':['coalesce',['get','name'],['get','name:en'],''],
+          'text-font':['Noto Sans Regular'],'text-size':11,'text-max-width':9}
+      });
+    }
+    const darkRoadNames = dark && style.layers.find(layer => layer.id === 'highway_name_other');
+    if (darkRoadNames) {
+      const primary = ['in',['get','class'],['literal',['trunk','primary','secondary','tertiary']]];
+      const majorNames = {...darkRoadNames,id:'highway_name_major',
+        filter:['all',darkRoadNames.filter,primary],layout:{...darkRoadNames.layout},paint:{...darkRoadNames.paint}};
+      darkRoadNames.filter = ['all',darkRoadNames.filter,['!',primary]];
+      darkRoadNames.minzoom = 13;
+      style.layers.splice(style.layers.indexOf(darkRoadNames),0,majorNames);
+    }
+    const surfaces = {
+      background:'#222b34', water:'#233d50', landuse_residential:'#293540',
+      landcover_wood:'#2b423b', landuse_park:'#30493c', building:'#3b4853'
     };
+    const lines = {
+      waterway:'#35566e', highway_path:'#46505a', highway_minor:'#485762',
+      highway_major_inner:'#667683', highway_major_subtle:'#516777',
+      highway_major_casing:'#263640', highway_motorway_casing:'#3c443e',
+      highway_motorway_inner:'#9b896d', highway_motorway_subtle:'#796b56',
+      boundary_state:'#546876', 'boundary_country_z5-':'#738693'
+    };
+    const scale = (low,high) => ['interpolate',['linear'],['zoom'],9,low,16,high];
     for (const layer of style.layers) {
-      if (layer.type === 'symbol' && layer['source-layer'] === 'place')
-        layer.paint = {...layer.paint,'text-color':'#aab5c0'};
-      if (layer.type === 'line' && Object.hasOwn(roads,layer.id))
-        layer.paint = {...layer.paint,'line-color':roads[layer.id]};
+      const source = layer['source-layer'];
+      const paint = layer.paint ??= {};
+      if (dark && Object.hasOwn(surfaces,layer.id)) {
+        paint[layer.type === 'background' ? 'background-color' : 'fill-color'] = surfaces[layer.id];
+        if (layer.id === 'building') paint['fill-outline-color'] = '#465560';
+      }
+      if (dark && layer.type === 'line' && Object.hasOwn(lines,layer.id))
+        paint['line-color'] = lines[layer.id];
+      if (layer.type !== 'symbol') continue;
+      const layout = layer.layout;
+      const road = source === 'transportation_name' && /^highway[-_]name/.test(layer.id);
+      const place = source === 'place';
+      const poi = source === 'poi' && layout?.['text-field'];
+      if (!road && !place && !poi) continue;
+      if (poi) {
+        layer.minzoom = Math.max(layer.minzoom ?? 0,14);
+        paint['text-color'] = dark ? '#acb9c3' : '#455867';
+      } else {
+        const major = /major|motorway|city|capital|country/.test(layer.id);
+        if (road && major) layer.minzoom = Math.min(layer.minzoom ?? 9,9);
+        if (road) {
+          layout['text-font'] = [major ? 'Noto Sans Bold' : 'Noto Sans Regular'];
+          layout['text-size'] = major ? scale(12,15) : scale(11,13);
+          layout['symbol-spacing'] = major ? 265 : 310;
+          if (!layer.id.includes('motorway')) {
+            layout['text-field'] = ['coalesce',['get','name'],['get','name:nonlatin'],
+              ['get','name:latin'],['get','name_en'],''];
+            layout['text-transform'] = 'none';
+          }
+        } else if (place && !/country|state/.test(layer.id)) {
+          layout['text-size'] = major ? scale(15,18) : scale(12,14);
+          layout['text-field'] = ['coalesce',['get','name'],['get','name:nonlatin'],
+            ['get','name:latin'],['get','name_en'],''];
+          layout['text-transform'] = 'none';
+        }
+        paint['text-color'] = dark ? (major ? '#edf2f6' : '#c4d0d9') : '#243743';
+      }
+      paint['text-halo-color'] = dark ? '#222b34' : '#fffdf8';
+      paint['text-halo-width'] = road || place ? 1.55 : 1;
+      paint['text-halo-blur'] = .25;
     }
   }
 
@@ -103,7 +165,7 @@
         const style = await response.json();
         if (controller !== attempt) return;
         settingStyle = false;
-        if (nextTheme === 'dark') tuneDark(style);
+        tuneStyle(style,nextTheme);
         if (gl) {
           gl.setStyle(style,{diff:false});
           return;

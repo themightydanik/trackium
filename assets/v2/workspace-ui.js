@@ -261,6 +261,17 @@
       (!view.filter || view.filter === 'all' || fields.includes(view.filter))
     );
   };
+  function shipmentWorkspaceActions(s,state) {
+    if (!isLite() || !state.session.customer || !state.session.scopes.includes('shipments') ||
+        !['owner','admin','dispatcher'].includes(state.session.role)) return '';
+    const archive = ['cancelled','completed'].includes(s.status);
+    const remove = s.can_delete && ['owner','admin'].includes(state.session.role);
+    if (!archive && !remove) return '';
+    return '<details class="shipment-workspace-actions"><summary>Manage shipment</summary>' +
+      (archive ? action(s.archived_at ? 'Restore from archive' : 'Archive shipment',
+        s.archived_at ? 'workspace:restore' : 'workspace:archive',s.id) : '') +
+      (remove ? action('Delete shipment','workspace:delete',s.id) : '') + '</details>';
+  }
   function shipmentActions(s, state, data) {
     const can = (scope) => state.session.scopes.includes(scope),
       next =
@@ -316,7 +327,7 @@
       '<span class="ops-glyph">' + glyph('shipments') + '</span><h2>' +
       esc(s.name) +
       '</h2>' +
-      badge(s.status) +
+      badge(s.status) + (s.archived_at ? badge('Archived') : '') +
       provenanceBadge(s.source_trust) +
       '</div><p>' +
       '<span class="freight-device">' + glyph('devices') + esc(device?.registry.label || s.device_id) + '</span>' +
@@ -339,7 +350,7 @@
         .join('') +
       '</ol>') + (lite ? '</div></div><footer class="freight-actions">' : '') +
       action('Open shipment', 'view-shipment', s.id) +
-      shipmentActions(s, state, data) +
+      shipmentActions(s, state, data) + shipmentWorkspaceActions(s,state) +
       (lite ? '</footer>' : '') + '</article>'
     );
   }
@@ -574,11 +585,14 @@
   function mapWorkspace(data, view, state) {
     const selected = data.shipments.find(shipment => shipment.id === view.shipment);
     const road = selected && state.roadRoute?.id === selected.id ? state.roadRoute : null;
-    const filter = view.fleetFilter || 'all';
-    const statuses = ['all','active','draft','delivered','completed','cancelled'];
+    const filter = view.fleetFilter || 'working';
+    const statuses = ['working','active','draft','delivered','history','archived','completed','cancelled','all'];
     const query = (view.fleetQuery || '').toLowerCase().trim();
     const devices = new Map(data.devices.map(d => [d.registry.id,d]));
-    const list = data.shipments.filter(shipment => (filter === 'all' || shipment.status === filter) &&
+    const list = data.shipments.filter(shipment => (filter === 'all' ||
+      (filter === 'working' && !shipment.archived_at && ['draft','active','delivered'].includes(shipment.status)) ||
+      (filter === 'history' && (shipment.archived_at || ['cancelled','completed'].includes(shipment.status))) ||
+      (filter === 'archived' && shipment.archived_at) || (!shipment.archived_at && shipment.status === filter)) &&
       [shipment.name, devices.get(shipment.device_id)?.registry.label].some(value => String(value || '').toLowerCase().includes(query)));
     const deviceFacts = (d) => {
       const observation = d.history?.events?.[0];
@@ -657,11 +671,11 @@
       'aria-controls="fleet-inspector-body" aria-expanded="' + (view.fleetInspector ?? !matchMedia('(max-width: 1000px)').matches) +
       '">Details</button></header><div id="fleet-inspector-body">' +
       (selected ? '<div class="fleet-context-actions">' +
-        (planner.allowed(state.session) && !view.planner ? '<button type="button" class="button secondary" data-planner="import">Plan from checkpoints</button>' +
+        (!selected.archived_at && planner.allowed(state.session) && !view.planner ? '<button type="button" class="button secondary" data-planner="import">Plan from checkpoints</button>' +
           '<button type="button" class="button secondary" data-planner="blank">Start blank route</button>' +
           (C.roadGeometry(road?.revision) ? '<button type="button" class="button secondary" data-planner="active">Edit active road as draft</button>' : '') : '') +
         '<button class="button secondary" type="button" data-fleet-fit>Fit shipment</button>' +
-        action('Shipment details','view-shipment',selected.id) + '</div>' : '') +
+        action('Shipment details','view-shipment',selected.id) + shipmentWorkspaceActions(selected,state) + '</div>' : '') +
       '<div class="fleet-context-grid"><div><h3>Calculated road route</h3>' + fleetRoute(road,selected,state.session.customer) +
       '</div><div><h3>Planned checkpoints</h3>' + (selected ? routeStrip(arr(selected.checkpoints?.length ? selected.checkpoints : selected.route)) :
         '<p>Select a shipment to see its planned stops.</p>') +
@@ -763,6 +777,11 @@
       body =
         search(page, view, d) +
         '<div class="toolbar freight-toolbar"><strong>Shipment manifest</strong>' +
+        (isLite() && state.session.customer ? '<label for="shipment-workspace-filter">Shipment view</label>' +
+          '<select id="shipment-workspace-filter" class="text-input">' +
+          ['working','draft','completed','cancelled','archived','all'].map(key =>
+            '<option value="' + key + '"' + ((view.workspaceFilter || 'working') === key ? ' selected' : '') +
+            '>' + C.label(key) + '</option>').join('') + '</select>' : '') +
         action('Create shipment', 'create', '', !can('shipments')) +
         '</div><div class="' + (isLite() ? 'freight-manifest' : 'ux-card-grid') + '">' +
         selected(d.shipments, view, 'name')

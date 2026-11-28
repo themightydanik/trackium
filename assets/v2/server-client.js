@@ -34,6 +34,8 @@
       state.roadRoute = null;
     }
     let specialized = false;
+    const shipmentViews = {};
+    let loadedShipmentView = '';
     let csrf = '',
       generation = 0,
       refreshSerial = 0,
@@ -63,6 +65,8 @@
       state.updated = null;
       state.error = message;
       csrf = '';
+      loadedShipmentView = '';
+      for (const key of Object.keys(shipmentViews)) delete shipmentViews[key];
       clearTimeout(timer);
     }
     async function request(path, method = 'GET', input, signal) {
@@ -159,9 +163,16 @@
           schedulePoll();
           return;
         }
+        const route = root.location.hash.slice(1) || (session.customer ? 'map' : '');
+        const shipmentView = !nativeWorkspace && session.customer && ['map','shipments'].includes(route)
+          ? shipmentViews[route] || 'working' : '';
+        if (loadedShipmentView !== shipmentView) {
+          loadedShipmentView = shipmentView;
+          state.pages.shipments = {cursor:null,previous:[],next:null};
+        }
         const [shipments, devices, simulations, publisher, notifications, integritas] = await Promise.all([
           request(
-            '/v1/shipments?limit=25' +
+            '/v1/shipments?limit=25' + (shipmentView ? '&view=' + encodeURIComponent(shipmentView) : '') +
               (state.pages.shipments.cursor
                 ? '&cursor=' + encodeURIComponent(state.pages.shipments.cursor)
                 : '')
@@ -425,6 +436,10 @@
       },
       async mutate(path, input = {}, method = 'POST') {
         await request(path, method, input);
+        await refresh();
+      },
+      async setShipmentView(page, view) {
+        shipmentViews[page] = view;
         await refresh();
       },
       async turnPage(kind, direction) {

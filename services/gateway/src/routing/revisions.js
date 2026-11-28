@@ -16,7 +16,7 @@ const STATUS = `(SELECT a.state FROM cargo_road_route_audit a
 
 async function shipment(db, keys, lock = false) {
   const {rows:[row]} = await db.query(`SELECT id FROM cargo_shipments
-    WHERE tenant_id=$1 AND id=$2 ${lock ? 'FOR UPDATE' : ''}`, keys);
+    WHERE tenant_id=$1 AND id=$2 AND deleted_at IS NULL ${lock ? 'AND archived_at IS NULL FOR UPDATE' : ''}`, keys);
   if (!row) throw missing();
 }
 
