@@ -76,3 +76,43 @@ test('vector XYZ basemap renders locally, retains Leaflet state and falls back o
     } finally { await context.close(); }
   } finally { await stop(); }
 });
+
+test('decoded roadless tiles are ready and missing or corrupt tiles are unavailable', async () => {
+  await start(undefined,null,{directory:join(__dirname,'vector-tiles-fixture'),release:'synthetic-m1'});
+  try {
+    const {page,context}=await fixturePage(390,'light',{
+      customer:true,location:{latitude:50.4504,longitude:30.5236}
+    });
+    try {
+      const map=page.locator('#workspace-map');
+      const state=value=>page.locator('#workspace-map[data-vector-state="'+value+'"]').waitFor();
+      const tiles='**/synthetic-m1/*/*/*.pbf';
+      // A single empty MVT layer with a valid name, extent and version.
+      const roadless=Buffer.from('1a0c0a0565617274682880207802','hex');
+      await page.route(tiles,route=>route.fulfill({status:200,body:roadless,
+        contentType:'application/vnd.mapbox-vector-tile'}));
+      await page.locator('#map-selection').selectOption('device:'+fixture.registry.id);
+      await page.getByRole('button',{name:'Show on map'}).click();
+      await page.locator('.leaflet-popup-close-button').click();
+      await state('ready');
+      await map.evaluate(el=>{window.originalCanvas=el.querySelector('canvas');});
+      await page.emulateMedia({colorScheme:'dark'});
+      const zoomedTile=page.waitForResponse(response=>response.url().includes('/synthetic-m1/14/'));
+      await map.getByRole('button',{name:'Zoom out'}).click();
+      await zoomedTile;
+      await state('ready');
+      assert.ok(await map.evaluate(el=>el.querySelector('canvas')===window.originalCanvas));
+
+      for (const [status,body] of [[404,''],[200,Buffer.from([0x0f])]]) {
+        await page.getByText('Geographic overview',{exact:true}).click();
+        await page.unroute(tiles);
+        await page.route(tiles,route=>route.fulfill({status,body,
+          contentType:'application/vnd.mapbox-vector-tile'}));
+        await page.getByText('Vector roads',{exact:true}).click();
+        await state('fallback');
+        assert.equal(await map.locator('.maplibregl-canvas').count(),1);
+        assert.ok(await map.locator('.ux-device-position').count());
+      }
+    } finally { await context.close(); }
+  } finally { await stop(); }
+});

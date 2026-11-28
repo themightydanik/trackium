@@ -94,35 +94,44 @@
       if (data.release !== release || !Number.isInteger(data.minZoom) || !Number.isInteger(data.maxZoom) ||
           data.minZoom<8 || data.maxZoom>15 || data.minZoom>data.maxZoom ||
           !Array.isArray(data.roads) || data.roads.length>10000) return null;
-      const roads = new Set();
       for (const key of data.roads) {
         if (typeof key!=='string' || !/^\d{1,2}\/\d{1,5}\/\d{1,5}$/.test(key)) return null;
         const [z,x,y]=key.split('/').map(Number);
         if (z<data.minZoom || z>data.maxZoom || x>=2**z || y>=2**z) return null;
-        roads.add(key);
       }
-      return {minZoom:data.minZoom,maxZoom:data.maxZoom,roads};
+      return {minZoom:data.minZoom,maxZoom:data.maxZoom};
     } catch {
       return null;
     }
   }
 
-  function viewportCoverage(map, coverage, failed) {
+  // MapLibre 4.7.1 may mark a 404 as loaded without decoded vector data.
+  // Count only tiles with a decoded feature index and backing bytes at the
+  // requested native zoom. An empty feature index still counts.
+  function viewportCoverage(map, coverage) {
     if (map.getZoom() < (coverage?.minZoom ?? 8)) return 'overview';
-    if (!map.queryRenderedFeatures({layers:['m1-road-fill']}).length) return 'fallback';
-    if (!coverage) return 'partial';
-    const zoom=Math.min(Math.floor(map.getZoom()),coverage.maxZoom);
+    const zoom=Math.min(Math.floor(map.getZoom()),coverage?.maxZoom ?? 15);
+    const cache=map.style?.sourceCaches?.roads;
+    const loaded=new Set();
+    for (const id of cache?.getRenderableIds() ?? []) {
+      const tile=cache.getTileByID(id);
+      if (tile?.state!=='loaded' || !tile.latestFeatureIndex?.rawTileData) continue;
+      const {z,x,y}=tile.tileID.canonical;
+      if (z===zoom) loaded.add(x+'/'+y);
+    }
+    if (!loaded.size) return 'fallback';
     const n=2**zoom, bounds=map.getBounds();
     const projectX=lon=>Math.floor((lon+180)/360*n);
     const projectY=lat=>Math.floor((1-Math.asinh(Math.tan(Math.max(-85.05112878,Math.min(85.05112878,lat))*Math.PI/180))/Math.PI)*n/2);
     const left=Math.max(0,projectX(bounds.getWest())), right=Math.min(n-1,projectX(bounds.getEast()));
     const top=Math.max(0,projectY(bounds.getNorth())), bottom=Math.min(n-1,projectY(bounds.getSouth()));
-    if (left>right || top>bottom || (right-left+1)*(bottom-top+1)>256) return 'partial';
+    const total=(right-left+1)*(bottom-top+1);
+    if (left>right || top>bottom || total>256) return 'partial';
+    let present=0;
     for(let x=left;x<=right;x++) for(let y=top;y<=bottom;y++) {
-      const key=[zoom,x,y].join('/');
-      if (!coverage.roads.has(key) || failed.has(key)) return 'partial';
+      if (loaded.has(x+'/'+y)) present++;
     }
-    return 'ready';
+    return present===total ? 'ready' : present ? 'partial' : 'fallback';
   }
 
   function create(release, container, theme) {
@@ -188,26 +197,18 @@
           GL = vector.getMaplibreMap();
           GL.getCanvas().tabIndex = -1;
           GL.on('webglcontextlost',fail);
-          const failed=new Set();
           GL.on('idle', () => {
             if (!GL) return;
             clearTimeout(timeout);
             updateTheme();
-            status(viewportCoverage(GL,coverage,failed));
+            status(viewportCoverage(GL,coverage));
           });
           GL.on('dataloading', () => {
             clearTimeout(timeout);
             timeout = setTimeout(() => status('fallback'),6000);
           });
-          // Missing tiles are expected outside the mounted area. The idle handler
-          // derives availability from visible road features.
-          GL.on('error', ({error}) => {
-            const match=error?.url?.match(/\/(\d{1,2}\/\d{1,5}\/\d{1,5})\.pbf$/);
-            if (match) {
-              failed.add(match[1]);
-              if (failed.size>256) failed.delete(failed.values().next().value);
-            }
-          });
+          // Fetch and decode failures are reflected in source-cache state.
+          GL.on('error', () => {});
 
         });
         layer.addLayer(vector);
