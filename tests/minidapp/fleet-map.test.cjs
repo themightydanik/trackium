@@ -126,6 +126,11 @@ test('Fleet Map renders a bounded manifest, B3 legs, independent layers and stab
         await page.getByText('Active · v2',{exact:true}).waitFor();
         const renderMs = await page.evaluate(start => performance.now()-start,renderStart);
         if (process.env.TRACKIUM_FLEET_SCREENSHOTS) console.log(JSON.stringify({width,theme,shipments:25,markers:79,select_ms:Math.round(renderMs)}));
+        if (width === 1440) {
+          await page.getByRole('button',{name:'Go to Kyiv — Zhytomyr'}).click();
+          assert.equal(await row.getAttribute('aria-pressed'),'true');
+          assert.equal(await page.locator('#workspace-map .fleet-road-line').count(),1);
+        }
         await page.getByRole('button',{name:'Fit shipment'}).click();
         const map = page.locator('#workspace-map');
         const line = map.locator('.fleet-road-line');

@@ -60,6 +60,7 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}) {
     colorScheme: scheme,
     hasTouch: source.touch === true
   });
+  if (source.init) await context.addInitScript(source.init);
   await context.route('**/v1/**', async (route) => {
     const p = new URL(route.request().url()).pathname;
     let data;
@@ -121,7 +122,7 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}) {
                   : {})
               }
             ]),
-        next_cursor: new URL(route.request().url()).searchParams.has('cursor')
+        next_cursor: source.empty || new URL(route.request().url()).searchParams.has('cursor')
           ? null
           : 'next-fixture-page'
       };
