@@ -382,6 +382,7 @@
     );
   }
   function map(data, picker = false, fleet) {
+    const external = isLite() && fleet && document.documentElement.dataset.openFreeMap === 'true';
     const options = (prefix, records, name) => records.map(record =>
       '<option value="' + prefix + ':' + esc(record.id) + '">' + esc(name(record)) + '</option>').join('');
     return (
@@ -391,15 +392,17 @@
         options('device', data.devices.filter(C.reportedPosition).map(item => item.registry), item => item.label) +
         '</select><button class="button secondary" type="button" data-fit-report-map>Show on map</button></div>' : '') +
       '<div id="workspace-map" class="ux-geo" role="region" aria-label="Geographic routes and last reported positions"></div>' +
-      (isLite() && document.documentElement.dataset.vectorTileRelease ?
-        '<div class="vector-map-status" role="status"><span class="vector-map-loading">Loading vector roads…</span>' +
+      (external || isLite() && document.documentElement.dataset.vectorTileRelease ?
+        '<div class="vector-map-status" role="status"><span class="open-map-loading">Loading OpenFreeMap…</span>' +
+        '<span class="open-map-fallback">OpenFreeMap unavailable. Showing the available basemap.</span><span class="vector-map-loading">Loading vector roads…</span>' +
         '<span class="vector-map-partial">Vector road coverage is partial at this view.</span>' +
         '<span class="vector-map-renderer">Vector renderer unavailable. Showing the available basemap.</span>' +
         '<span class="vector-map-fallback">Vector roads unavailable at this view. Showing the available basemap.</span></div>' : '') +
       '<div class="lite-map-key" aria-label="Map legend"><span class="planned">Planned checkpoints</span>' +
       (fleet ? '<span class="calculated">Calculated road route</span>' : '') +
       '<span class="reported">Last reported positions</span></div>' +
-      '<p class="map-caption">' + (isLite() && document.documentElement.dataset.roadTileMaxZoom
+      '<p class="map-caption">' + (external ? 'Drag or use keyboard arrows, +/− to zoom.'
+        : isLite() && document.documentElement.dataset.roadTileMaxZoom
         ? 'Road tiles where installed; geographic overview elsewhere. ' +
           (document.documentElement.dataset.roadTileDate
             ? 'Dataset date: ' + esc(document.documentElement.dataset.roadTileDate) + '. '

@@ -204,3 +204,37 @@ test('Fleet Map opens an empty workspace at Kyiv and keeps camera ownership with
     }
   } finally { await stop(); }
 });
+
+test('OpenFreeMap falls back on an HTTP outage and retries online only once', async () => {
+  const provider = 'https://tiles.openfreemap.org/';
+  const ctx = {styleRequests:0};
+  await start(undefined,null,{directory:join(__dirname,'vector-tiles-fixture'),release:'synthetic-m1'},{},true);
+  try {
+    const {page,context} = await fixturePage(390,'light',{
+      customer:true,empty:true,observePage:async page => {
+        await page.route(provider+'**',route => {
+          ctx.styleRequests++;
+          return route.fulfill({status:503,headers:{'access-control-allow-origin':'*'}});
+        });
+      }
+    });
+    try {
+      const map = page.locator('#workspace-map');
+      const fallback = () => map.and(page.locator('[data-open-map-state="fallback"]')).waitFor();
+      await fallback();
+      assert.equal(ctx.styleRequests,1);
+      assert.ok(await map.locator('.workspace-map-land').count());
+      await page.getByText('OpenFreeMap unavailable. Showing the available basemap.').waitFor();
+      await page.evaluate(()=>dispatchEvent(new Event('online')));
+      await fallback();
+      assert.equal(ctx.styleRequests,2);
+      await page.getByText('Geographic overview',{exact:true}).click();
+      await page.evaluate(()=>dispatchEvent(new Event('online')));
+      assert.equal(await map.getAttribute('data-open-map-state'),'hidden');
+      assert.equal(ctx.styleRequests,2);
+      await page.getByRole('button',{name:'Go to Kyiv — Zhytomyr'}).press('Enter');
+      assert.equal(await map.locator('.maplibregl-canvas').count(),0);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+    } finally {await context.close();}
+  } finally {await stop();}
+});

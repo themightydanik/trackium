@@ -2081,7 +2081,7 @@
   window.addEventListener('offline', () => TrackiumServer.enabled ? server.offline() : render());
   window.addEventListener('online', () => {
     if (lite && ['offline','unavailable'].includes(server.state.phase)) void server.restore();
-    else render();
+    else render(lite && page() === 'map' && document.documentElement.dataset.openFreeMap === 'true');
   });
   window.TrackiumResume = async () => {
     if (!lite) return;

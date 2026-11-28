@@ -32,3 +32,37 @@ test('regional tile delivery bounds concurrency, file size and allowed paths',as
   for(const path of ['13/1/2.pbf','13/1/3.pbf','13/8192/0.pbf','../private.pbf','manifest.json'])
     assert.equal((await request(path)).status,404);
 });
+
+test('OpenFreeMap is opt-in and scopes provider access to the Lite page and MapLibre worker', async () => {
+  const {readConfig} = await import('../src/config.js');
+  const {createWebHandler} = await import('../src/cargo/web.js');
+  const provider = 'https://tiles.openfreemap.org';
+  const worker = '/app/assets/v2/maplibre-gl-csp-worker.js';
+  const request = async (path, env) => {
+    const config = readConfig({DATABASE_URL:'postgres://trackium@127.0.0.1/unused',
+      ENABLE_WEB_WORKSPACE:'true',...env});
+    const serve = createWebHandler(config);
+    let status, headers, body;
+    await serve({url:path,method:'GET'},{
+      writeHead(s,h){status=s;headers=h;},
+      end(result){body=result.toString();}
+    });
+    assert.equal(status,200);
+    assert.equal(headers['referrer-policy'],'no-referrer');
+    return {policy:headers['content-security-policy'],body};
+  };
+  const enabled = {LITE_OPENFREEMAP_ENABLED:'true'};
+  for (const disabled of [{},{LITE_OPENFREEMAP_ENABLED:'false'},{LITE_OPENFREEMAP_ENABLED:'1'}]) {
+    assert.ok(!(await request('/app/',disabled)).body.includes('data-open-free-map'));
+    for (const path of ['/app/',worker])
+      assert.ok(!(await request(path,disabled)).policy.includes(provider));
+  }
+  const lite = await request('/app/',enabled);
+  assert.match(lite.body,/data-open-free-map="true"/);
+  assert.doesNotMatch(lite.body,/http-equiv="Content-Security-Policy"/);
+  assert.ok(lite.policy.includes("connect-src 'self' "+provider));
+  assert.ok(lite.policy.includes("worker-src 'self'"));
+  assert.ok((await request(worker,enabled)).policy.includes("connect-src 'self' "+provider));
+  for (const path of ['/app/core','/app/assets/v2/cargo.js'])
+    assert.ok(!(await request(path,enabled)).policy.includes(provider));
+});

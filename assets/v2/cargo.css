@@ -4305,3 +4305,8 @@ html[data-tc-theme=dark] .fleet-map-workspace { --planner-route: #d2a9ff; }
 [data-vector-state="ready"] :is(.leaflet-fleetCountryLabels-pane, .country-label) { visibility: hidden; }
 [data-vector-state="partial"] + .vector-map-status .vector-map-partial,
 [data-vector-state="renderer-failure"] + .vector-map-status .vector-map-renderer { display: inline; }
+
+[data-open-map-state="loading"] + .vector-map-status .open-map-loading,
+[data-open-map-state="fallback"] + .vector-map-status .open-map-fallback { display: inline; }
+[data-open-map-state="fallback"] + .vector-map-status span:not(.open-map-fallback) { display: none; }
+[data-open-map-state="ready"] :is(.leaflet-fleetCountryLabels-pane, .country-label) { visibility: hidden; }

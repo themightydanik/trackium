@@ -129,7 +129,7 @@ class MainActivity : Activity() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val url = request.url.toString()
                 val permitted = if (request.isForMainFrame) TrustedOrigin.isWorkspace(url)
-                    else TrustedOrigin.isResource(url)
+                    else TrustedOrigin.isResource(url) || TrustedOrigin.isMapResource(url, request.method)
                 return if (permitted) null else WebResourceResponse(
                     "text/plain", "utf-8", 403, "Blocked", emptyMap(),
                     ByteArrayInputStream(ByteArray(0)))
