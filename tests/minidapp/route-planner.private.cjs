@@ -204,7 +204,10 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
     await owner.page.getByRole('region',{name:'Revision comparison'}).waitFor();
     assert.equal(await owner.page.locator('.route-comparison-base,.route-comparison-target').count(),2);
     assert.equal(await owner.page.locator('.fleet-road-line').count(),1);
-    assert.deepEqual(await owner.call(shipmentPath),before);
+    // The B3 revision protects this draft from workspace removal without
+    // mutating Cargo fields or history.
+    assert.equal(before.payload.can_delete,true);
+    assert.deepEqual(await owner.call(shipmentPath),{...before,payload:{...before.payload,can_delete:false}});
     assert.deepEqual(await Promise.all(unchangedPaths.map(path => owner.call(path))),unchanged);
     assert.equal(await owner.page.locator('.ux-device-position').count(),0);
 

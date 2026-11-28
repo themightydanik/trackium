@@ -77,10 +77,10 @@ function deviation(point, route) {
 }
 export async function shipment(client, tenant, id, lock = false) {
   const r = await client.query(
-    'SELECT * FROM cargo_shipments WHERE tenant_id=$1 AND id=$2 AND deleted_at IS NULL' + (lock ? ' FOR UPDATE' : ''),
+    'SELECT * FROM cargo_shipments WHERE tenant_id=$1 AND id=$2' + (lock ? ' FOR UPDATE' : ''),
     [tenant, uuid(id)]
   );
-  if (!r.rowCount) throw new ApiError(404, 'shipment not found');
+  if (!r.rowCount || r.rows[0].deleted_at) throw new ApiError(404, 'shipment not found');
   return r.rows[0];
 }
 export async function appendEvent(client, s, type, data, key, time = new Date().toISOString()) {

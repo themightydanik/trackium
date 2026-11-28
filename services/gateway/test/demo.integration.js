@@ -177,7 +177,11 @@ test('Migration 014 updates the existing 013 demo without replacing its evidence
   const {rows:[before]} = await db.query('SELECT * FROM customer_demo');
   const snapshot = async () => {
     const tables = ['customer_accounts','customer_members','telemetry_tenants','cargo_shipments','cargo_events','cargo_integritas_requests','cargo_integritas_states'];
-    return Promise.all(tables.map(table => db.query('SELECT to_jsonb(t) AS row FROM '+table+' t ORDER BY 1').then(result => result.rows)));
+    return Promise.all(tables.map(table => {
+      const row = table === 'cargo_shipments'
+        ? "to_jsonb(t) - ARRAY['archived_at','deleted_at','workspace_version']" : 'to_jsonb(t)';
+      return db.query('SELECT '+row+' AS row FROM '+table+' t ORDER BY 1').then(result=>result.rows);
+    }));
   };
   const regularId = randomUUID();
   await db.query("INSERT INTO customer_accounts(id,email,password_digest) VALUES($1,'ordinary@example.test','fixture')",[regularId]);
@@ -189,6 +193,7 @@ test('Migration 014 updates the existing 013 demo without replacing its evidence
   await migrate(db);
   assert.deepEqual((await db.query('SELECT * FROM customer_demo')).rows,[{...before,username:'trackium-demo'}]);
   assert.deepEqual(await snapshot(),beforeUpgrade);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM cargo_shipments WHERE archived_at IS NULL AND deleted_at IS NULL AND workspace_version=0')).rows[0].n,2);
   assert.deepEqual((await db.query('SELECT account_id FROM customer_sessions')).rows,[{account_id:regularId}]);
   await db.query('INSERT INTO customer_sessions(id,account_id,tenant_id,token_hash) VALUES($1,$2,$3,$4)',
     [randomUUID(),before.account_id,before.tenant_id,hash('new demo cookie')]);
