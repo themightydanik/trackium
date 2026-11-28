@@ -19,7 +19,7 @@ Direct HTTPS checks retrieved existing Noto Sans Regular and Bold glyph ranges `
 | Action | Who | Eligible records | Effect |
 |---|---|---|---|
 | Cancel | Existing shipment-write permission | Draft or active under the existing transition rules | Business transition to `cancelled`. Cargo records the usual status event. |
-| Archive | Owner, Admin, Dispatcher with shipment-write scope | Completed or cancelled, currently unarchived | Set `archived_at`; keep business status and history. |
+| Archive | Owner, Admin, Dispatcher with shipment-write scope | Completed or cancelled, currently unarchived | Set `archived_at` and keep business status and history. |
 | Restore | Owner, Admin, Dispatcher with shipment-write scope | Archived shipment | Clear the archive marker. The terminal business status returns to History. |
 | Delete | Owner or Admin with shipment-write scope | Draft with no recorded activity beyond creation/edits and no protected dependencies | Set `deleted_at` and hide the shipment from normal lists and direct shipment/B3 reads. Retain database records and immutable event history. |
 
@@ -29,13 +29,13 @@ Migration 020 adds timestamps, a workspace version and an immutable audit table 
 
 ## Deployment and rollback
 
-Apply migration 020 through the normal Gateway migration path after review, with a verified database backup and recovery reference. Validate fresh and existing tenant lists, user role restrictions, the archive view, B3 read access, dependency rejection and local basemap fallback before opening traffic. A4 does not require a change to the OpenFreeMap flag or provider configuration.
+Apply migration 020 through the normal Gateway migration path after review, with a verified database backup and recovery reference. Migration 020 briefly needs an exclusive lock on the shipment table. Validate fresh and existing tenant lists, user role restrictions, the archive view, B3 read access, dependency rejection and local basemap fallback before opening traffic. A4 does not require a change to the OpenFreeMap flag or provider configuration.
 
 For a map-only regression revert the styling files while retaining workspace readers. After any archive or deletion has committed, retain migration 020, its audit and tombstone-aware Gateway reads. Rolling straight back to a pre-020 binary after operations can make suppressed rows visible again. Use a forward fix or a compatible rollback that preserves filtered reads and disables further management actions. Before any workspace actions have committed, the previous application can be restored with the additive columns/table left in place. Do not drop the columns or audit table as a rollback step.
 
 ## Checks
 
-Local E2E uses disposable PostgreSQL schemas and Chromium, with registration, shipment creation, Fleet Explorer, draft deletion, cancellation, archive/restore and an imported Integritas-linked draft for retention validation. It checks missing CSRF, viewer denial, tenant separation, competing versions and idempotent replay. The local OpenFreeMap probes exercise real tile and glyph delivery and saved road geometry in both themes at Kyiv z7/10/13/16, Lviv z13, Odesa z13, the Kyiv urban route and Kyiv–Zhytomyr. Mobile Chromium is browser evidence. Physical Android is outside the executed checks.
+Local E2E uses disposable PostgreSQL schemas and Chromium, with registration, shipment creation, Fleet Explorer, draft deletion, cancellation, archive/restore and an imported Integritas-linked draft for retention validation. It checks missing CSRF, viewer denial, tenant separation, competing versions and idempotent replay. The local OpenFreeMap probes exercise real tile and glyph delivery and saved road geometry in both themes at Kyiv z7/10/13/16, Lviv z13, Odesa z13, the Kyiv urban route and Kyiv–Zhytomyr. Mobile Chromium is browser evidence. Physical Android is outside the executed checks. The disposable Gateway backup/restore drill passed with schema checksums through 020 and the workspace audit table in its restore snapshot.
 
 ## Matched visual evidence
 
