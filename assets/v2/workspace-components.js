@@ -290,14 +290,15 @@
   }
 
   let mapInstance = null, mapContainer = null, countries = null, mapStyle = '',
-    currentPage = null, syncRoadStyle = null, pickDraftStop = null;
+    currentPage = null, syncRoadStyle = null, pickDraftStop = null, basemapName = null;
   const mapLayers = new Map();
   const mapViews = new Map();
   function beforeRender(reset) {
     if (mapInstance) {
-      mapViews.set(currentPage, {center: mapInstance.getCenter(), zoom: mapInstance.getZoom()});
+      mapViews.set(currentPage, {center: mapInstance.getCenter(), zoom: mapInstance.getZoom(), basemapName});
       mapInstance.remove();
       syncRoadStyle = null;
+      basemapName = null;
       mapInstance = null;
       pickDraftStop = null;
       mapContainer = null;
@@ -359,21 +360,22 @@
       land = style.getPropertyValue('--tc-surface-raised').trim(),
       outline = style.getPropertyValue('--tc-outline').trim();
     const fresh = mapContainer !== el;
-    let layoutLabels;
+    let layoutLabels, startBasemap;
     if (fresh) {
       beforeRender(false);
       currentPage = page;
       const maxNativeZoom = Number(document.documentElement.dataset.roadTileMaxZoom);
       const lite = document.documentElement.classList.contains('lite-workspace');
+      const openFreeMap = Boolean(fleet && document.documentElement.dataset.openFreeMap === 'true');
       const vectorRelease = lite ? document.documentElement.dataset.vectorTileRelease : null;
       const roadEnabled = lite &&
         Number.isInteger(maxNativeZoom) && maxNativeZoom >= 1 && maxNativeZoom <= 19;
       mapInstance = L.map(el, {
         scrollWheelZoom: false, zoomAnimation: false, fadeAnimation: false,
-        markerZoomAnimation: false, minZoom: 1, maxZoom: roadEnabled || vectorRelease ? 19 : 12, attributionControl: true
+        markerZoomAnimation: false, minZoom: 1, maxZoom: roadEnabled || vectorRelease || openFreeMap ? 19 : 12, attributionControl: true
       }).setView([25, 10], 2);
       mapContainer = el;
-      if (roadEnabled || vectorRelease || fleet) mapInstance.createPane('trackiumGeography').style.zIndex = '190';
+      if (roadEnabled || vectorRelease || openFreeMap || fleet) mapInstance.createPane('trackiumGeography').style.zIndex = '190';
       if (fleet) {
         for (const [name, z] of Object.entries({fleetCountryLabels:390,fleetOverview:400,
           fleetPlan:410,fleetComparison:415,fleetRoad:420,fleetDraft:425,fleetPreview:426,fleetPositions:430}))
@@ -400,7 +402,7 @@
       countries = L.geoJSON(root.TrackiumWorldMap, {
         interactive: false, className: 'workspace-map-land', pane: roadEnabled || vectorRelease || fleet ? 'trackiumGeography' : 'overlayPane'
       }).addTo(mapInstance);
-      if (roadEnabled || vectorRelease) {
+      if (roadEnabled || vectorRelease || openFreeMap) {
         const media = matchMedia('(prefers-color-scheme: dark)');
         const theme = () => {
           const explicit = document.documentElement.dataset.tcTheme;
@@ -418,14 +420,15 @@
         });
         const roads = roadEnabled ? raster() : null;
         let vector, vectorBacking;
-        if (vectorRelease) {
+        if (vectorRelease || openFreeMap) {
           const pane = mapInstance.createPane('trackiumVectorRoads');
           pane.style.zIndex = '250';
           pane.style.pointerEvents = 'none';
           pane.setAttribute('aria-hidden','true');
-          vector = root.TrackiumVectorBasemap.create(vectorRelease,el,theme);
-          if (roads) vectorBacking = raster();
+          if (vectorRelease) vector = root.TrackiumVectorBasemap.create(vectorRelease,el,theme);
+          if (roads && vector) vectorBacking = raster();
         }
+        const external = openFreeMap ? root.TrackiumOpenFreeMap.create(el,theme,vector?.layer) : null;
         syncRoadStyle = () => {
           const url = tilesUrl();
           if (roads && url !== currentRoadUrl) {
@@ -433,6 +436,7 @@
             vectorBacking?.setUrl(url);
           }
           vector?.updateTheme();
+          void external?.updateTheme();
         };
         const updateStyle = syncRoadStyle;
         media.addEventListener('change', updateStyle);
@@ -444,10 +448,16 @@
           vector?.dispose();
         });
         const basemaps = {};
+        if (external) basemaps.OpenFreeMap = external.layer;
         if (vector) basemaps['Vector roads'] = L.layerGroup([...(vectorBacking ? [vectorBacking] : []), vector.layer]);
         if (roads) basemaps.Roads = roads;
         basemaps['Geographic overview'] = L.layerGroup();
-        Object.values(basemaps)[0].addTo(mapInstance);
+        const instance = mapInstance;
+        startBasemap = saved => {
+          basemapName = Object.hasOwn(basemaps,saved) ? saved : Object.keys(basemaps)[0];
+          basemaps[basemapName].addTo(instance);
+          instance.on('baselayerchange', event => { basemapName = event.name; });
+        };
         const chooser = L.control.layers(basemaps, {}, {
           collapsed: false, position: 'bottomleft'
         }).addTo(mapInstance);
@@ -631,9 +641,11 @@
       if (savedView) map.setView(savedView.center, savedView.zoom);
       // The authenticated map mounts after the first complete snapshot.
       // Later snapshots reuse the same Leaflet host and leave its camera alone.
-      else if (fleet?.initiallyEmpty && !fleet.selected && document.documentElement.dataset.vectorTileRelease) focusKyiv();
+      else if (fleet?.initiallyEmpty && !fleet.selected && (document.documentElement.dataset.vectorTileRelease ||
+        document.documentElement.dataset.openFreeMap === 'true')) focusKyiv();
       else if (bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 7 });
       map.invalidateSize();
+      startBasemap?.(savedView?.basemapName);
       if (layoutLabels) layoutLabels();
       else countryLabels();
     }
@@ -662,7 +674,8 @@
     for (const layer of layers) bounds.extend(layer.getBounds ? layer.getBounds() : layer.getLatLng());
     mapInstance.fitBounds(bounds, {
       padding: [30, 30], animate: false,
-      maxZoom: document.documentElement.dataset.roadTileMaxZoom || document.documentElement.dataset.vectorTileRelease ? 16 : key === 'planner-preview' ? 12 : 8
+      maxZoom: document.documentElement.dataset.roadTileMaxZoom || document.documentElement.dataset.vectorTileRelease ||
+        document.documentElement.dataset.openFreeMap === 'true' ? 16 : key === 'planner-preview' ? 12 : 8
     });
     target?.openPopup();
   }

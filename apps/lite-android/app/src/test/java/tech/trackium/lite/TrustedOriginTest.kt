@@ -39,4 +39,26 @@ class TrustedOriginTest {
         assertFalse(TrustedOrigin.isMessageOrigin("$origin/app/"))
         assertFalse(TrustedOrigin.isMessageOrigin("https://evil.invalid"))
     }
+
+    @Test fun openFreeMapAllowsOnlyHttpsMapSubresources() {
+        val provider = "https://tiles.openfreemap.org"
+        val paths = listOf("/styles/liberty", "/styles/dark", "/backup_planet",
+            "/backup_planet/20261122_124456_pt/6/37/21.pbf",
+            "/natural_earth/ne2sr/6/37/21.png", "/sprites/ofm_f384/ofm@2x.json",
+            "/fonts/Noto%20Sans%20Regular/0-255.pbf")
+        for (path in paths) {
+            val url = provider + path
+            assertTrue(url, TrustedOrigin.isMapResource(url, "GET"))
+            assertFalse(url, TrustedOrigin.isMapResource(url, "POST"))
+            assertFalse(url, TrustedOrigin.isWorkspace(url))
+            assertFalse(url, TrustedOrigin.isMessageOrigin(url))
+        }
+        for (url in listOf(
+            "$provider/styles/liberty?shipment=unexpected", "$provider/styles/dark#map",
+            "$provider/fonts/%2e%2e/0-255.pbf", "$provider/other",
+            "http://tiles.openfreemap.org/styles/dark", "https://tiles.openfreemap.org.evil.test/styles/dark",
+            "https://agent@tiles.openfreemap.org/styles/dark", "https://tiles.openfreemap.org:443/styles/dark"
+        )) assertFalse(url, TrustedOrigin.isMapResource(url, "GET"))
+    }
+
 }

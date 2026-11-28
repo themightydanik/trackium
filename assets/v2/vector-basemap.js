@@ -170,25 +170,8 @@
         if (!context) return fail();
         context.getExtension('WEBGL_lose_context')?.loseContext();
 
-        // Only this layer is replaced on basemap toggle or GPU loss.
-        const SafeLayer = L.MaplibreGL.extend({
-          _resize() {
-            // The pinned adapter updates camera transforms but does not size its
-            // container after a Leaflet-only panel or fullscreen resize.
-            const size = this.getSize();
-            const container = this.getContainer();
-            container.style.width = size.x + 'px';
-            container.style.height = size.y + 'px';
-            this.getMaplibreMap()?.resize();
-            this._update();
-          },
-          onRemove(map) {
-            if (this.getMaplibreMap()) L.MaplibreGL.prototype.onRemove.call(this,map);
-            else this.getContainer()?.remove();
-          }
-        });
         paintedTheme = theme();
-        vector = new SafeLayer({pane:'trackiumVectorRoads',interactive:false,
+        vector = rendererLayer({pane:'trackiumVectorRoads',interactive:false,
           attribution,fadeDuration:0,padding:0,renderWorldCopies:false,maxTileCacheSize:48,
           style:{version:8,glyphs:location.origin+base+'glyphs/{fontstack}/{range}.pbf',
             sources:{roads:{type:'vector',tiles:[location.origin+base+'{z}/{x}/{y}.pbf'],minzoom:coverage?.minZoom ?? 8,maxzoom:coverage?.maxZoom ?? 15}},
@@ -230,5 +213,24 @@
       dispose() { disposed = true; coverageRequest?.abort(); clearTimeout(timeout); }
     };
   }
-  root.TrackiumVectorBasemap = {create};
+  function rendererLayer(options) {
+    const SafeLayer = L.MaplibreGL.extend({
+      _resize() {
+        // The pinned adapter updates camera transforms but does not size its
+        // container after a Leaflet-only panel or fullscreen resize.
+        const size = this.getSize();
+        const container = this.getContainer();
+        container.style.width = size.x + 'px';
+        container.style.height = size.y + 'px';
+        this.getMaplibreMap()?.resize();
+        this._update();
+      },
+      onRemove(map) {
+        if (this.getMaplibreMap()) L.MaplibreGL.prototype.onRemove.call(this,map);
+        else this.getContainer()?.remove();
+      }
+    });
+    return new SafeLayer(options);
+  }
+  root.TrackiumVectorBasemap = {create,loadRenderer,rendererLayer};
 })(window);

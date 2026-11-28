@@ -210,6 +210,7 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
     source.errors ||= [];
     source.errors.push(e.message);
   });
+  await source.observePage?.(page,context);
   await page.goto(origin + (source.nativeWorkspace ? '/app/core' : '/app/'));
   await page
     .locator(source.phase || source.offline ? '.connection-state' : source.customer ? '.fleet-map-workspace' : '.ops-stat')
@@ -219,9 +220,9 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
   return { context, page };
 }
 
-async function start(rootDir = ROOT, roadTiles, vectorTiles, browserOptions = {}) {
-  const web = roadTiles || vectorTiles ? (await import('../../services/gateway/src/cargo/web.js')).createWebHandler({
-    webEnabled: true, webRoot: rootDir, roadTiles, vectorTiles
+async function start(rootDir = ROOT, roadTiles, vectorTiles, browserOptions = {}, openFreeMapEnabled = false) {
+  const web = roadTiles || vectorTiles || openFreeMapEnabled ? (await import('../../services/gateway/src/cargo/web.js')).createWebHandler({
+    webEnabled: true, webRoot: rootDir, roadTiles, vectorTiles, openFreeMapEnabled
   }) : null;
   server = http.createServer(async (req, res) => {
     if (web && req.url.startsWith('/app/')) return web(req, res);

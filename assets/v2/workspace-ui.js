@@ -391,8 +391,10 @@
         options('device', data.devices.filter(C.reportedPosition).map(item => item.registry), item => item.label) +
         '</select><button class="button secondary" type="button" data-fit-report-map>Show on map</button></div>' : '') +
       '<div id="workspace-map" class="ux-geo" role="region" aria-label="Geographic routes and last reported positions"></div>' +
-      (isLite() && document.documentElement.dataset.vectorTileRelease ?
-        '<div class="vector-map-status" role="status"><span class="vector-map-loading">Loading vector roads…</span>' +
+      (isLite() && (document.documentElement.dataset.vectorTileRelease ||
+          fleet && document.documentElement.dataset.openFreeMap === 'true') ?
+        '<div class="vector-map-status" role="status"><span class="open-map-loading">Loading OpenFreeMap…</span>' +
+        '<span class="open-map-fallback">OpenFreeMap unavailable. Showing the available basemap.</span><span class="vector-map-loading">Loading vector roads…</span>' +
         '<span class="vector-map-partial">Vector road coverage is partial at this view.</span>' +
         '<span class="vector-map-renderer">Vector renderer unavailable. Showing the available basemap.</span>' +
         '<span class="vector-map-fallback">Vector roads unavailable at this view. Showing the available basemap.</span></div>' : '') +

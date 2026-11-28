@@ -8,8 +8,10 @@ object TrustedOrigin {
     const val ORIGIN = "https://$HOST"
     const val HOME = "$ORIGIN/app/"
 
-    private fun parse(url: String): URI? = runCatching { URI(url) }.getOrNull()?.takeIf {
-        it.scheme == "https" && it.rawAuthority == HOST && it.host == HOST &&
+    private const val MAP_HOST = "tiles.openfreemap.org"
+
+    private fun parse(url: String, host: String = HOST): URI? = runCatching { URI(url) }.getOrNull()?.takeIf {
+        it.scheme == "https" && it.rawAuthority == host && it.host == host &&
             it.port == -1 && it.rawUserInfo == null
     }
 
@@ -22,6 +24,21 @@ object TrustedOrigin {
     }
 
     fun isMessageOrigin(url: String): Boolean = url == ORIGIN || url == "$ORIGIN/"
+
+    // In addition to this bound, the Gateway document and worker CSP gate the provider.
+    private val mapPaths = listOf(
+        Regex("/styles/(liberty|dark)"),
+        Regex("/(backup_)?planet(/\\d{8}_\\d{6}_pt/\\d+/\\d+/\\d+\\.pbf)?"),
+        Regex("/natural_earth/ne2sr/\\d+/\\d+/\\d+\\.png"),
+        Regex("/sprites/ofm_[a-z0-9]+/ofm(@2x)?\\.(png|json)"),
+        Regex("/fonts/([A-Za-z0-9,-]|%20|%2[Cc])+/\\d+-\\d+\\.pbf")
+    )
+
+    fun isMapResource(url: String, method: String): Boolean {
+        if (method != "GET") return false
+        val uri = parse(url, MAP_HOST) ?: return false
+        return uri.rawQuery == null && uri.rawFragment == null && uri.rawPath.length <= 256 && mapPaths.any { it.matches(uri.rawPath) }
+    }
 
     fun isResource(url: String): Boolean {
         val uri = parse(url) ?: return false

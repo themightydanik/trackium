@@ -3,7 +3,11 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRoadTileHandler } from './road-tiles.js';
 import { createVectorTileHandler } from './vector-tiles.js';
-export function createWebHandler({ webEnabled, webRoot, customerMail, demoEnabled, roadTiles, vectorTiles, coreDeviceAccessEnabled, coreAndroidFingerprint }) {
+
+const provider = 'https://tiles.openfreemap.org';
+const workspacePolicy =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+export function createWebHandler({ webEnabled, webRoot, customerMail, demoEnabled, roadTiles, vectorTiles, openFreeMapEnabled, coreDeviceAccessEnabled, coreAndroidFingerprint }) {
   const serveTile = createRoadTileHandler(roadTiles);
   const serveVectorTile = createVectorTileHandler(vectorTiles);
   const root = resolve(webRoot || fileURLToPath(new URL('../../../../', import.meta.url)));
@@ -55,6 +59,14 @@ export function createWebHandler({ webEnabled, webRoot, customerMail, demoEnable
     }
     try {
       const data = await readFile(resolve(root, relative));
+      const openMapPage = openFreeMapEnabled && url.pathname === '/app/';
+      const openMapWorker = openFreeMapEnabled && url.pathname === '/app/assets/v2/maplibre-gl-csp-worker.js';
+      // Workers enforce the policy on their own script response for tile fetches.
+      const policy = openMapPage
+        ? workspacePolicy.replace("img-src 'self' data:", "img-src 'self' data: " + provider)
+          .replace("connect-src 'self'", "connect-src 'self' " + provider + "; worker-src 'self'")
+        : openMapWorker ? "default-src 'none'; script-src 'self'; connect-src 'self' " + provider
+          : workspacePolicy;
       res.writeHead(200, {
         'content-type': relative.endsWith('.html')
           ? 'text/html; charset=utf-8'
@@ -68,15 +80,18 @@ export function createWebHandler({ webEnabled, webRoot, customerMail, demoEnable
         'cache-control': 'no-store',
         'x-content-type-options': 'nosniff',
         'referrer-policy': 'no-referrer',
-        'content-security-policy':
-          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+        'content-security-policy': policy
       });
       res.end(relative === 'index.html'
         ? data.toString('utf8')
+          // The static document retains its stricter meta policy. This response
+          // uses the scoped HTTP policy instead so the two do not intersect.
+          .replace(/<meta\s+http-equiv="Content-Security-Policy"[^>]*\/>/, tag => openMapPage ? '' : tag)
           .replace('<html lang="en">', (customerMail || demoEnabled) && url.pathname !== '/app/core'
             ? '<html lang="en" data-customer-accounts="true"' +
                 (demoEnabled ? ' data-customer-demo="true">' : '>')
             : '<html lang="en">')
+          .replace(/<html lang="en"/, tag => openMapPage ? tag + ' data-open-free-map="true"' : tag)
           .replace(/<html lang="en"/, (tag) => roadTiles && url.pathname === '/app/'
             ? tag + ' data-road-tile-max-zoom="' + roadTiles.maxZoom + '"' +
               (roadTiles.darkDirectory ? ' data-road-tile-dark="true"' : '') +
