@@ -4,7 +4,9 @@ const test = require('node:test');
 const {mkdir,writeFile} = require('node:fs/promises');
 const {join} = require('node:path');
 const {fixture,fixturePage,start,stop,openFleetExplorer} = require('./fixture.cjs');
-const raw = require('../../docs/maps-a3/kyiv-zhytomyr-valhalla.json');
+const cityDemo = process.env.TRACKIUM_OPENFREEMAP_KYIV_DEMO === '1';
+const raw = cityDemo ? require('../../docs/maps-a3-2/kyiv-valhalla.json')
+  : require('../../docs/maps-a3/kyiv-zhytomyr-valhalla.json');
 
 const directory = process.env.TRACKIUM_OPENFREEMAP_TILES;
 const output = process.env.TRACKIUM_OPENFREEMAP_SCREENSHOTS;
@@ -19,14 +21,14 @@ const trackMap = () => Object.defineProperty(window,'L',{configurable:true,set(l
 test('real OpenFreeMap through the scoped Gateway page and worker policies',
   {skip:!directory,timeout:180000},async () => {
     const stops = raw.trip.locations.map(({lat,lon},i) => ({
-      name:i ? 'Zhytomyr' : 'Kyiv',latitude:lat,longitude:lon
+      name:i ? (cityDemo ? 'Lybidska' : 'Zhytomyr') : 'Kyiv',latitude:lat,longitude:lon
     }));
     const [origin,destination] = stops.map(({latitude,longitude})=>({latitude,longitude}));
     const {parseCalculation,normalizeRoute} = await import('../../services/gateway/src/routing/contract.js');
     const calculation = normalizeRoute(raw,parseCalculation({origin,destination,profile:'auto'}),
       {id:'44850cd34dc802e77101349be1d44df3f0641c7f5856aed3eeb188d2aedc40f6',
         engine_version:'3.6.3',osm_snapshot:'2026-11-24'},'2026-11-28T00:00:00Z');
-    const shipment = {...fixture.shipment,name:'Local review · Kyiv → Zhytomyr',route:stops,checkpoints:stops};
+    const shipment = {...fixture.shipment,name:'Local review · Kyiv → '+stops[1].name,route:stops,checkpoints:stops};
     const road = {id:'review-valhalla-route',state:'active',version:1,stops,calculation};
     if (output) await mkdir(output,{recursive:true});
     await start(undefined,null,{directory,release},{},true);
@@ -88,6 +90,12 @@ test('real OpenFreeMap through the scoped Gateway page and worker policies',
         await openFleetExplorer(page);
         await page.getByRole('button',{name:/Local review · Kyiv/}).click();
         await page.locator('.fleet-road-line').waitFor({state:'attached'});
+        if (cityDemo) {
+          assert.ok((await page.evaluate(revision => TrackiumComponents.roadGeometry(revision),road))[0].length > 2);
+          await page.getByText('4.9 km',{exact:true}).waitFor();
+          await page.getByText('7 min',{exact:true}).waitFor();
+          assert.equal(await page.locator('.ux-device-position').count(),0);
+        }
         await page.getByRole('button',{name:'Full screen',exact:true}).click();
         await page.evaluate(() => {window.originalMap=window.reviewMap;});
         for (const theme of ['light','dark']) {
@@ -100,7 +108,7 @@ test('real OpenFreeMap through the scoped Gateway page and worker policies',
           const views = [
             ...[7,10,13,16].map(zoom=>['kyiv-z'+zoom,kyiv,zoom]),
             ['lviv-z13',[49.8397,24.0297],13],['odesa-z13',[46.4825,30.7233],13],
-            ['kyiv-zhytomyr',null,null]
+            [cityDemo ? 'kyiv-city-route' : 'kyiv-zhytomyr',null,null]
           ];
           for (const [name,center,zoom] of views) {
             external.clear();
@@ -178,6 +186,15 @@ test('real OpenFreeMap through the scoped Gateway page and worker policies',
         external.clear();
         const slow = performance.now();
         await page.getByText('OpenFreeMap',{exact:true}).first().click();
+        await map.and(page.locator('[data-open-map-state="delayed"], [data-open-map-state="ready"], [data-open-map-state="fallback"]')).waitFor();
+        const firstMapState = await map.getAttribute('data-open-map-state');
+        if (firstMapState === 'delayed') {
+          assert.ok(await map.locator('.workspace-map-land:visible').count());
+          measurements.push({view:'throttled-visible-geography',settleMs:Math.round(performance.now()-slow)});
+          await map.and(page.locator('[data-vector-state="ready"], [data-vector-state="partial"], [data-open-map-state="ready"]'))
+            .waitFor({timeout:8000}).catch(() => {});
+          await measure('throttled-provisional-'+await map.getAttribute('data-vector-state'),slow);
+        }
         await map.and(page.locator('[data-open-map-state="ready"], [data-open-map-state="fallback"]')).waitFor();
         const throttledState = await map.getAttribute('data-open-map-state');
         await measure('throttled-tab-switch-'+throttledState,slow);
@@ -234,7 +251,7 @@ test('standard renderer isolates worker, sprite, glyph, tile timeout and GPU fai
               gl.getExtension('WEBGL_lose_context').loseContext();
             });
           }
-          await map.and(page.locator('[data-open-map-state="fallback"]')).waitFor({timeout:16000});
+          await map.and(page.locator('[data-open-map-state="fallback"]')).waitFor({timeout:26000});
           assert.ok(!pattern || interrupted>0,name);
           assert.ok(await map.locator('.workspace-map-land').count());
           assert.deepEqual(await page.evaluate(() => {

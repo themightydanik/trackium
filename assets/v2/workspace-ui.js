@@ -394,7 +394,7 @@
       '<div id="workspace-map" class="ux-geo" role="region" aria-label="Geographic routes and last reported positions"></div>' +
       (external || isLite() && document.documentElement.dataset.vectorTileRelease ?
         '<div class="vector-map-status" role="status"><span class="open-map-loading">Loading OpenFreeMap…</span>' +
-        '<span class="open-map-fallback">OpenFreeMap unavailable. Showing the available basemap.</span><span class="vector-map-loading">Loading vector roads…</span>' +
+        '<span class="open-map-delay">OpenFreeMap is still loading. Showing the available basemap.</span><span class="open-map-fallback">OpenFreeMap unavailable. Showing the available basemap.</span><span class="vector-map-loading">Loading vector roads…</span>' +
         '<span class="vector-map-partial">Vector road coverage is partial at this view.</span>' +
         '<span class="vector-map-renderer">Vector renderer unavailable. Showing the available basemap.</span>' +
         '<span class="vector-map-fallback">Vector roads unavailable at this view. Showing the available basemap.</span></div>' : '') +

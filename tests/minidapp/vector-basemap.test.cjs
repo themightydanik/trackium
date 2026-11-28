@@ -238,3 +238,43 @@ test('OpenFreeMap falls back on an HTTP outage and retries online only once', as
     } finally {await context.close();}
   } finally {await stop();}
 });
+
+test('OpenFreeMap keeps loading behind local tiles and accepts decoded empty tiles', async () => {
+  const provider = 'https://tiles.openfreemap.org/';
+  const options = {directory:join(__dirname,'vector-tiles-fixture'),release:'synthetic-m1'};
+  await start(undefined,null,options,{},true);
+  let resumeTiles;
+  const waitForTiles = new Promise(resolve => { resumeTiles = resolve; });
+  let styleRequests = 0;
+  try {
+    const {page,context} = await fixturePage(390,'light',{
+      customer:true,empty:true,observePage:async (page,context) => {
+        await context.route(provider+'styles/liberty',route => {
+          styleRequests++;
+          return route.fulfill({json:{version:8,sources:{
+            openmaptiles:{type:'vector',tiles:[provider+'planet/20261122_124456_pt/{z}/{x}/{y}.pbf']}
+          },layers:[
+            {id:'background',type:'background',paint:{'background-color':'#eee'}},
+            {id:'land',type:'fill',source:'openmaptiles','source-layer':'earth'}
+          ]},headers:{'access-control-allow-origin':'*'}});
+        });
+        await context.route(provider+'planet/**',async route => {
+          await waitForTiles;
+          await route.fulfill({body:Buffer.from('1a0c0a0565617274682880207802','hex'),
+            contentType:'application/vnd.mapbox-vector-tile',headers:{'access-control-allow-origin':'*'}});
+        });
+      }
+    });
+    try {
+      const host = page.locator('#workspace-map');
+      await host.and(page.locator('[data-open-map-state="delayed"]')).waitFor();
+      assert.ok(await host.locator('.workspace-map-land').count());
+      assert.equal(await host.locator('.trackium-openfreemap').evaluate(el=>getComputedStyle(el).visibility),'hidden');
+      await host.and(page.locator('[data-vector-state]')).waitFor();
+      resumeTiles();
+      await host.and(page.locator('[data-open-map-state="empty"]')).waitFor();
+      assert.equal(styleRequests,1);
+      assert.equal(await host.getAttribute('data-vector-state'),'hidden');
+    } finally { resumeTiles(); await context.close(); }
+  } finally { await stop(); }
+});

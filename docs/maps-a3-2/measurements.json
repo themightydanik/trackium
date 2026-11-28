@@ -1,0 +1,164 @@
+[
+  {
+    "view": "cold-navigation",
+    "settleMs": 3147,
+    "requests": 33,
+    "bodyBytes": 2854810,
+    "errors": 0,
+    "pageJsHeapBytes": 13455540
+  },
+  {
+    "theme": "light",
+    "view": "kyiv-z7",
+    "settleMs": 72,
+    "requests": 0,
+    "bodyBytes": 0,
+    "errors": 0,
+    "pageJsHeapBytes": 27917312
+  },
+  {
+    "theme": "light",
+    "view": "kyiv-z10",
+    "settleMs": 1493,
+    "requests": 6,
+    "bodyBytes": 756936,
+    "errors": 0,
+    "pageJsHeapBytes": 30074148
+  },
+  {
+    "theme": "light",
+    "view": "kyiv-z13",
+    "settleMs": 1352,
+    "requests": 9,
+    "bodyBytes": 458608,
+    "errors": 0,
+    "pageJsHeapBytes": 33845700
+  },
+  {
+    "theme": "light",
+    "view": "kyiv-z16",
+    "settleMs": 942,
+    "requests": 3,
+    "bodyBytes": 506414,
+    "errors": 0,
+    "pageJsHeapBytes": 31560116
+  },
+  {
+    "theme": "light",
+    "view": "lviv-z13",
+    "settleMs": 656,
+    "requests": 6,
+    "bodyBytes": 259432,
+    "errors": 0,
+    "pageJsHeapBytes": 31371280
+  },
+  {
+    "theme": "light",
+    "view": "odesa-z13",
+    "settleMs": 570,
+    "requests": 6,
+    "bodyBytes": 162183,
+    "errors": 0,
+    "pageJsHeapBytes": 32535680
+  },
+  {
+    "theme": "light",
+    "view": "kyiv-city-route",
+    "settleMs": 610,
+    "requests": 4,
+    "bodyBytes": 151439,
+    "errors": 0,
+    "pageJsHeapBytes": 44324992
+  },
+  {
+    "theme": "dark",
+    "view": "kyiv-z7",
+    "settleMs": 1063,
+    "requests": 10,
+    "bodyBytes": 1076142,
+    "errors": 0,
+    "pageJsHeapBytes": 49746012
+  },
+  {
+    "theme": "dark",
+    "view": "kyiv-z10",
+    "settleMs": 543,
+    "requests": 6,
+    "bodyBytes": 756907,
+    "errors": 0,
+    "pageJsHeapBytes": 50401584
+  },
+  {
+    "theme": "dark",
+    "view": "kyiv-z13",
+    "settleMs": 331,
+    "requests": 0,
+    "bodyBytes": 0,
+    "errors": 0,
+    "pageJsHeapBytes": 67822356
+  },
+  {
+    "theme": "dark",
+    "view": "kyiv-z16",
+    "settleMs": 489,
+    "requests": 2,
+    "bodyBytes": 478963,
+    "errors": 0,
+    "pageJsHeapBytes": 68048552
+  },
+  {
+    "theme": "dark",
+    "view": "lviv-z13",
+    "settleMs": 515,
+    "requests": 6,
+    "bodyBytes": 259327,
+    "errors": 0,
+    "pageJsHeapBytes": 49271620
+  },
+  {
+    "theme": "dark",
+    "view": "odesa-z13",
+    "settleMs": 398,
+    "requests": 6,
+    "bodyBytes": 162300,
+    "errors": 0,
+    "pageJsHeapBytes": 69130300
+  },
+  {
+    "theme": "dark",
+    "view": "kyiv-city-route",
+    "settleMs": 415,
+    "requests": 0,
+    "bodyBytes": 0,
+    "errors": 0,
+    "pageJsHeapBytes": 63478772
+  },
+  {
+    "view": "throttled-visible-geography",
+    "settleMs": 867
+  },
+  {
+    "view": "throttled-provisional-loading",
+    "settleMs": 8876,
+    "requests": 13,
+    "bodyBytes": 547834,
+    "errors": 0,
+    "pageJsHeapBytes": 19083452
+  },
+  {
+    "view": "throttled-tab-switch-ready",
+    "settleMs": 11248,
+    "requests": 13,
+    "bodyBytes": 547834,
+    "errors": 0,
+    "pageJsHeapBytes": 17721644
+  },
+  {
+    "view": "warm-navigation",
+    "settleMs": 2876,
+    "requests": 17,
+    "bodyBytes": 1303868,
+    "errors": 0,
+    "pageJsHeapBytes": 32324608
+  }
+]
