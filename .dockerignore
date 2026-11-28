@@ -15,3 +15,8 @@
 !services/gateway/src/**
 !services/gateway/migrations/
 !services/gateway/migrations/**
+!services/gateway/fetch-maps-build.mjs
+!deployment/
+!deployment/maps/
+!deployment/maps/.gitignore
+!deployment/maps/20261124-kyiv-zhytomyr-lviv-rzeszow-z13.tar.gz
