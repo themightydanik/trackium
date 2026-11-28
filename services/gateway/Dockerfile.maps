@@ -1,0 +1,20 @@
+# syntax=docker/dockerfile:1
+# Context is the output of scripts/package-regional-maps.py.
+ARG GATEWAY_BASE
+FROM ${GATEWAY_BASE} AS verified_maps
+USER root
+ARG MAP_RELEASE
+ARG MAP_ARCHIVE_SHA256
+COPY ${MAP_RELEASE}.tar.gz /tmp/regional-maps.tar.gz
+RUN printf '%s  %s\n' "$MAP_ARCHIVE_SHA256" /tmp/regional-maps.tar.gz | sha256sum -c - \
+    && mkdir /verified-maps \
+    && tar -xzf /tmp/regional-maps.tar.gz -C /verified-maps \
+    && find /verified-maps -type d -exec chmod 0555 {} +
+
+FROM ${GATEWAY_BASE}
+ARG MAP_RELEASE
+ARG MAP_ARCHIVE_SHA256
+COPY --from=verified_maps --chown=0:0 /verified-maps/ /opt/trackium-maps/
+LABEL tech.trackium.maps.release=$MAP_RELEASE tech.trackium.maps.archive-sha256=$MAP_ARCHIVE_SHA256
+ENV LITE_VECTOR_TILES_DIR=/opt/trackium-maps LITE_VECTOR_TILES_RELEASE=$MAP_RELEASE
+USER node
