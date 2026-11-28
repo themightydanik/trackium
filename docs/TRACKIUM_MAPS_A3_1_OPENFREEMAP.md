@@ -55,4 +55,4 @@ The useful state requires a loaded renderer, a viewport-sized canvas and rendere
 
 A3 recorded a 537 ms median and 120 resources in its fourteen-view prototype. A3 measured a different startup sequence and used the test-only page-context transport. A3.1 uses native worker fetches, applies the real CSP and runs with a different cache and request schedule. The comparison does not establish a performance improvement. [Raw A3.1 measurements](maps-a3-1/measurements.json) · [A3 measurements](maps-a3/measurements.json)
 
-Seven Android JVM tests passed locally. The debug app APK and Android test APK built successfully. Local instrumentation was blocked by the ADB runtime and missing KVM in the workspace. [Lite Android CI workflow](../.github/workflows/lite-android.yml)
+Seven Android JVM tests passed locally. The debug app APK and Android test APK built successfully. Local instrumentation was blocked by the ADB runtime and missing KVM in the workspace. [Lite Android CI workflow](../.github/workflows/lite-android-debug.yml)
