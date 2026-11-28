@@ -548,7 +548,7 @@
       for (const [index, stop] of revision.stops.entries()) {
         const title = index === 0 ? 'Road origin' : index === revision.stops.length - 1 ? 'Road destination' : 'Road waypoint ' + index;
         place('road-stop:' + index, signature, () => L.circleMarker([stop.latitude,stop.longitude],
-          {pane:'fleetRoad',className:'fleet-road-stop',radius:6,color:accent,fillColor:land,fillOpacity:1}).bindPopup(title));
+          {pane:'fleetRoad',className:'fleet-road-stop',radius:index === 0 || index === revision.stops.length - 1 ? 8 : 6,weight:3,color:accent,fillColor:land,fillOpacity:1}).bindPopup(title));
       }
     }
     const inspected = fleet?.revisionDetail;

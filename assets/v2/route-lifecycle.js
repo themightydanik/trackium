@@ -141,7 +141,7 @@
         });
     }
     function ask(kind, draft, id) {
-      if (!context || write || dialog.open) return;
+      if (!context || context.shipment.archived_at || write || dialog.open) return;
       const history = context.road?.history;
       const revision = history?.revisions.find(row => row.id === id);
       const canPropose = root.TrackiumRoutePlanner.allowed(context.session);
@@ -243,7 +243,7 @@
     if (!view) return '';
     const history = view.road?.history, rows = history?.revisions ?? [], selected = view.detail;
     const comparison = view.comparison?.diff;
-    const controls = row => manage(view.session) && !view.busy
+    const controls = row => !view.shipment.archived_at && manage(view.session) && !view.busy
       ? row.state === 'proposed' ? action('Approve v' + row.version,'approve',row.id) :
         row.state === 'approved' ? action('Activate v' + row.version,'activate',row.id) : '' : '';
     const options = rows.map(row => '<option value="' + esc(row.id) + '">v' + esc(row.version) +

@@ -28,7 +28,7 @@ test('Lite validates the session between bounded full snapshots on a 25×25 mani
       peak = Math.max(peak, ++pending);
       await Promise.resolve();
       pending--;
-      const data = url === '/v1/shipments?limit=25' ? {shipments:entries('s')}
+      const data = url.startsWith('/v1/shipments?limit=25') ? {shipments:entries('s')}
         : url === '/v1/devices?limit=25' ? {devices:entries('d')}
         : { ...session(), events:[], proofs:[], simulations:[] };
       return {ok:!expired, status:expired ? 401 : 200, json:async () => data};

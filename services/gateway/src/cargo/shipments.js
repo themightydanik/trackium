@@ -80,7 +80,7 @@ export async function shipment(client, tenant, id, lock = false) {
     'SELECT * FROM cargo_shipments WHERE tenant_id=$1 AND id=$2' + (lock ? ' FOR UPDATE' : ''),
     [tenant, uuid(id)]
   );
-  if (!r.rowCount) throw new ApiError(404, 'shipment not found');
+  if (!r.rowCount || r.rows[0].deleted_at) throw new ApiError(404, 'shipment not found');
   return r.rows[0];
 }
 export async function appendEvent(client, s, type, data, key, time = new Date().toISOString()) {
@@ -185,6 +185,32 @@ export async function transition(client, s, next, key, time = new Date().toISOSt
     );
   await appendEvent(client, s, 'status_changed', { from: old, to: next }, key, time);
 }
+const workspaceViews = {
+  current:'archived_at IS NULL',
+  working:"archived_at IS NULL AND status IN ('draft','active','delivered')",
+  history:"(archived_at IS NOT NULL OR status IN ('cancelled','completed'))",
+  archived:'archived_at IS NOT NULL',
+  all:'TRUE',
+  ...Object.fromEntries(Object.keys(transitions).map(status => [status,"archived_at IS NULL AND status='" + status + "'"]))
+};
+
+async function draftCanBeDeleted(db, tenant, id) {
+  const {rows:[row]} = await db.query(`
+    SELECT NOT (
+      EXISTS (SELECT 1 FROM cargo_events WHERE tenant_id=$1 AND shipment_id=$2
+        AND event_type NOT IN ('shipment_created','shipment_updated')) OR
+      EXISTS (SELECT 1 FROM cargo_checkpoints WHERE tenant_id=$1 AND shipment_id=$2
+        AND (visited_at IS NOT NULL OR telemetry_event_id IS NOT NULL)) OR
+      EXISTS (SELECT 1 FROM cargo_road_route_revisions WHERE tenant_id=$1 AND shipment_id=$2) OR
+      EXISTS (SELECT 1 FROM cargo_simulations WHERE tenant_id=$1 AND shipment_id=$2) OR
+      EXISTS (SELECT 1 FROM cargo_proofs p JOIN cargo_events e
+        ON (p.tenant_id,p.event_id)=(e.tenant_id,e.id) WHERE e.tenant_id=$1 AND e.shipment_id=$2) OR
+      EXISTS (SELECT 1 FROM cargo_integritas_requests i JOIN cargo_events e
+        ON (i.tenant_id,i.event_id)=(e.tenant_id,e.id) WHERE e.tenant_id=$1 AND e.shipment_id=$2)
+    ) AS allowed`,[tenant,id]);
+  return row.allowed;
+}
+
 export function createShipmentService(pool) {
   return {
     async create(tenant, input, client) {
@@ -219,10 +245,12 @@ export function createShipmentService(pool) {
       };
       return client ? create(client) : transaction(pool, tenant, create);
     },
-    async list(tenant, limit = 100, cursor) {
+    async list(tenant, limit = 100, cursor, view = 'current') {
+      if (!Object.hasOwn(workspaceViews,view)) invalid('invalid shipment view');
       if (!Number.isInteger(limit) || limit < 1 || limit > 200) invalid('invalid limit');
       const r = await pool.query(
-        'SELECT * FROM cargo_shipments WHERE tenant_id=$1 AND ($2::uuid IS NULL OR id>$2) ORDER BY id LIMIT $3',
+        `SELECT * FROM cargo_shipments WHERE tenant_id=$1 AND deleted_at IS NULL
+          AND (${workspaceViews[view]}) AND ($2::uuid IS NULL OR id>$2) ORDER BY id LIMIT $3`,
         [tenant, cursor ? uuid(cursor) : null, limit + 1]
       );
       return {
@@ -236,7 +264,43 @@ export function createShipmentService(pool) {
         'SELECT * FROM cargo_checkpoints WHERE tenant_id=$1 AND shipment_id=$2 ORDER BY ordinal',
         [tenant, id]
       );
-      return { ...s, checkpoints: cp.rows };
+      const can_delete = s.status === 'draft' && await draftCanBeDeleted(pool,tenant,id);
+      return { ...s, checkpoints: cp.rows, can_delete };
+    },
+    async workspace(tenant, actor, id, action, input) {
+      object(input, ['request_id','expected_version','expected_sequence']);
+      const requestId = uuid(input.request_id);
+      if (!Number.isInteger(input.expected_version) || input.expected_version < 0 ||
+          typeof input.expected_sequence !== 'string' || !/^\d{1,19}$/.test(input.expected_sequence))
+        invalid('invalid shipment version');
+      return transaction(pool, tenant, async c => {
+        const {rows:[s]} = await c.query(
+          'SELECT * FROM cargo_shipments WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[tenant,id]);
+        if (!s) throw new ApiError(404,'shipment not found');
+        const {rows:[receipt]} = await c.query(
+          'SELECT * FROM cargo_shipment_workspace_audit WHERE tenant_id=$1 AND request_id=$2',[tenant,requestId]);
+        if (receipt) {
+          if (receipt.shipment_id !== id || receipt.action !== action || receipt.actor_account_id !== actor)
+            throw new ApiError(409,'request already used');
+          return {replayed:true};
+        }
+        if (s.deleted_at) throw new ApiError(404,'shipment not found');
+        if (s.workspace_version !== input.expected_version || String(s.event_sequence) !== input.expected_sequence)
+          throw new ApiError(409,'Shipment changed. Refresh before trying again');
+        if (action === 'delete'
+          ? s.status !== 'draft' || !await draftCanBeDeleted(c,tenant,id)
+          : !['completed','cancelled'].includes(s.status) || Boolean(s.archived_at) !== (action === 'restore'))
+          throw new ApiError(409,'Shipment is not eligible for this action');
+        await c.query(`UPDATE cargo_shipments SET workspace_version=workspace_version+1,
+          archived_at=CASE WHEN $3='archive' THEN now() ELSE NULL END,
+          deleted_at=CASE WHEN $3='delete' THEN now() ELSE NULL END
+          WHERE tenant_id=$1 AND id=$2`,[tenant,id,action]);
+        const inserted = await c.query(`INSERT INTO cargo_shipment_workspace_audit
+          (tenant_id,shipment_id,request_id,actor_account_id,action,occurred_at)
+          VALUES($1,$2,$3,$4,$5,now()) ON CONFLICT DO NOTHING`,[tenant,id,requestId,actor,action]);
+        if (!inserted.rowCount) throw new ApiError(409,'request already used');
+        return {replayed:false};
+      });
     },
     async update(tenant, id, input) {
       object(input, ['name', 'device_id', 'route', 'conditions']);

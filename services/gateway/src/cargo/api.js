@@ -358,8 +358,8 @@ export function createCargoApi({
       if (path === '/v1/shipments') {
         if (req.method === 'GET') {
           scope('read');
-          const q = query(url, ['limit', 'cursor']);
-          return reply(res, 200, await shipments.list(tenant, q.limit, q.cursor));
+          const q = query(url, ['limit', 'cursor', 'view']);
+          return reply(res, 200, await shipments.list(tenant, q.limit, q.cursor, url.searchParams.get('view') ?? undefined));
         }
         if (req.method === 'POST') {
           scope('shipments');
@@ -406,6 +406,16 @@ export function createCargoApi({
             expected, uuid(input.request_id), abort.signal);
           return reply(res, result.replayed ? 200 : 201, result);
         } finally { res.off('close', disconnected); }
+      }
+      const workspace = /^\/v1\/shipments\/([^/]+)\/workspace\/(archive|restore|delete)$/.exec(path);
+      if (workspace && req.method === 'POST') {
+        const [, id, action] = workspace;
+        scope('shipments');
+        const roles = action === 'delete' ? ['owner','admin'] : ['owner','admin','dispatcher'];
+        if (identity.kind !== 'session' || !identity.customer || !identity.account_id ||
+            req.headers.authorization || !roles.includes(identity.role))
+          throw new ApiError(403,'customer shipment management permission required');
+        return reply(res,200,await shipments.workspace(tenant,identity.account_id,uuid(id),action,(await body(req)).input));
       }
       const match = /^\/v1\/shipments\/([^/]+)(?:\/(transitions|events|simulations))?$/.exec(path);
       if (match) {

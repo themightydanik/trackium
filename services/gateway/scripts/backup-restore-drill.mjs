@@ -161,6 +161,7 @@ async function snapshot(db, includeRoutes = true) {
     ['cargo_road_route_revisions', 'tenant_id, shipment_id, version'],
     ['cargo_road_route_heads', 'tenant_id, shipment_id'],
     ['cargo_road_route_audit', 'tenant_id, shipment_id, generation, state'],
+    ['cargo_shipment_workspace_audit', 'tenant_id, request_id'],
     ['device_activation_inventory', 'serial'],
     ['core_device_installations', 'id'],
     ['core_device_connection_codes', 'code_sha256'],
@@ -173,7 +174,7 @@ async function snapshot(db, includeRoutes = true) {
 }
 
 async function verifyMigrations(rows) {
-  assert.deepEqual(rows.map(row => row.version), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+  assert.deepEqual(rows.map(row => row.version), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
   const directory = new URL('../migrations/', import.meta.url);
   const files = (await readdir(directory)).filter(file => /^\d{3}_.*\.sql$/.test(file)).sort();
   assert.equal(files.length, rows.length);
@@ -421,6 +422,15 @@ try {
   await gateway.runtime.gateway.start();
   const { db, runtime } = gateway;
   const after = await snapshot(db,false);
+  assert.equal(after.gateway_schema_migrations.pop().version,20);
+  for (const row of after.cargo_shipments) {
+    assert.equal(row.archived_at,null);
+    assert.equal(row.deleted_at,null);
+    assert.equal(row.workspace_version,0);
+    delete row.archived_at;
+    delete row.deleted_at;
+    delete row.workspace_version;
+  }
   assert.equal(after.gateway_schema_migrations.pop().version,19);
   assert.equal(after.gateway_schema_migrations.pop().version,18);
   assert.equal(after.gateway_schema_migrations.pop().version,17);
@@ -556,7 +566,7 @@ try {
   console.log('PASS: restored managed registration, current owner access and previous key revocation');
   console.log('Local dump and verified recovery (ms):', backupMs, Math.round(performance.now() - recoveryStart),
     '· fixture writes lost at quiescent cut: 0');
-  console.log('PASS: 001–019 checksums, packet lineage, immutable ledger, outbox, local inbox and test proof export');
+  console.log('PASS: 001–020 checksums, packet lineage, immutable ledger, outbox, local inbox and test proof export');
 
   await gateway.db.query(`
     CREATE FUNCTION drill_reject_outbox() RETURNS trigger LANGUAGE plpgsql AS $$

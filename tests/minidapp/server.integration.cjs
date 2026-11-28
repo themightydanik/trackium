@@ -914,6 +914,87 @@ test('New customer registers, adds a company and creates a shipment visible on t
   assert.equal((await createDevice).status(),201);
   await page.getByText('Saved.',{exact:true}).waitFor();
   await page.locator('#navigation a[href="#shipments"]').click();
+  const makeDraft = async name => {
+    await page.getByRole('button',{name:'Create shipment',exact:true}).click();
+    await page.locator('#server-shipment-form [name=name]').fill(name);
+    for (const [index, coords] of [[0,['Kyiv','50.4504','30.5236']],[1,['Lybidska','50.4147','30.5246']]]) {
+      for (const [field,value] of ['name','latitude','longitude'].map((key,i)=>[key,coords[i]]))
+        await page.locator('[data-route-stop]').nth(index).locator('[data-route-field='+field+']').fill(value);
+    }
+    await page.getByRole('button',{name:'Save draft on Gateway'}).click();
+    const card = page.locator('.server-shipment').filter({hasText:name});
+    await card.waitFor();
+    return card;
+  };
+  const draft = await makeDraft('Disposable A4 draft');
+  await page.locator('#navigation a[href="#map"]').click();
+  await page.locator('.fleet-manifest-list button').getByText('Disposable A4 draft').waitFor();
+  await page.locator('#navigation a[href="#shipments"]').click();
+  await draft.getByText('Manage shipment',{exact:true}).click();
+  await draft.getByRole('button',{name:'Delete shipment'}).click();
+  await capture('a4-delete-dialog');
+  await page.getByRole('button',{name:'Confirm delete',exact:true}).click();
+  await draft.waitFor({state:'detached'});
+  const cancelled = await makeDraft('Disposable A4 history');
+  await cancelled.getByRole('button',{name:'Cancel',exact:true}).click();
+  await page.getByRole('button',{name:'Confirm cancellation'}).click();
+  await cancelled.waitFor({state:'detached'});
+  await page.locator('#shipment-workspace-filter').selectOption('cancelled');
+  await cancelled.getByText('Manage shipment',{exact:true}).click();
+  await cancelled.getByRole('button',{name:'Archive shipment'}).click();
+  await page.getByRole('button',{name:'Confirm archive',exact:true}).click();
+  await cancelled.waitFor({state:'detached'});
+  await page.locator('#shipment-workspace-filter').selectOption('archived');
+  await cancelled.waitFor();
+  await capture('a4-archived-list');
+  await cancelled.getByText('Manage shipment',{exact:true}).click();
+  await cancelled.getByRole('button',{name:'Restore from archive'}).click();
+  await page.getByRole('button',{name:'Confirm restore',exact:true}).click();
+  await cancelled.waitFor({state:'detached'});
+  const {rows:workspaceAudit} = await db.query(
+    "SELECT a.action,s.status,s.deleted_at,s.archived_at FROM cargo_shipment_workspace_audit a JOIN cargo_shipments s ON s.id=a.shipment_id ORDER BY a.occurred_at");
+  assert.deepEqual(workspaceAudit.map(row=>row.action),['delete','archive','restore']);
+  assert.ok(workspaceAudit[0].deleted_at);
+  assert.equal(workspaceAudit[2].status,'cancelled');
+  assert.equal(workspaceAudit[2].archived_at,null);
+  const {rows:[actor]} = await db.query('SELECT tenant_id,actor_account_id,shipment_id FROM cargo_shipment_workspace_audit WHERE action=$1',['restore']);
+  const {createShipmentService} = await import('../../services/gateway/src/cargo/shipments.js');
+  const shipmentService = createShipmentService(db);
+  const historical = await shipmentService.detail(actor.tenant_id,actor.shipment_id);
+  const claim = {request_id:randomUUID(),expected_version:historical.workspace_version,
+    expected_sequence:String(historical.event_sequence)};
+  const workspaceArgs = [actor.tenant_id,actor.actor_account_id,historical.id,'archive'];
+  const withoutCsrf = await context.request.post(origin+'/v1/shipments/'+historical.id+'/workspace/archive',{data:claim});
+  assert.equal(withoutCsrf.status(),403);
+  const session = await (await context.request.get(origin+'/v1/session')).json();
+  await db.query("UPDATE customer_members SET role='viewer' WHERE tenant_id=$1 AND account_id=$2",
+    [actor.tenant_id,actor.actor_account_id]);
+  const denied = await context.request.post(origin+'/v1/shipments/'+historical.id+'/workspace/archive',
+    {data:claim,headers:{'X-CSRF-Token':session.csrf}});
+  assert.equal(denied.status(),403);
+  await db.query("UPDATE customer_members SET role='owner' WHERE tenant_id=$1 AND account_id=$2",
+    [actor.tenant_id,actor.actor_account_id]);
+  await assert.rejects(shipmentService.workspace(randomUUID(),...workspaceArgs.slice(1),claim),{status:404});
+  const competing = {...claim,request_id:randomUUID()};
+  const concurrent = await Promise.allSettled([claim,competing].map(input =>
+    shipmentService.workspace(...workspaceArgs,input)));
+  assert.equal(concurrent.filter(result=>result.status==='fulfilled').length,1);
+  assert.equal(concurrent.find(result=>result.status==='rejected').reason.status,409);
+  const winningRequest = concurrent[0].status==='fulfilled' ? claim : competing;
+  assert.deepEqual(await shipmentService.workspace(...workspaceArgs,winningRequest),{replayed:true});
+  const protectedDraft = await shipmentService.create(actor.tenant_id,{
+    name:'Evidence retention fixture',device_id:historical.device_id,route:historical.route,conditions:historical.conditions
+  });
+  const {rows:[creation]} = await db.query('SELECT id FROM cargo_events WHERE shipment_id=$1',[protectedDraft.id]);
+  // Model an imported draft with retained evidence. Current production
+  // Integritas only prepares proofs for eligible lifecycle events.
+  await db.query(`INSERT INTO cargo_integritas_requests(id,tenant_id,event_id,evidence,evidence_sha3_256)
+    VALUES($1,$2,$3,$4,$5)`,[randomUUID(),actor.tenant_id,creation.id,'{}','a'.repeat(64)]);
+  assert.equal((await shipmentService.detail(actor.tenant_id,protectedDraft.id)).can_delete,false);
+  await assert.rejects(shipmentService.workspace(actor.tenant_id,actor.actor_account_id,protectedDraft.id,'delete',
+    {request_id:randomUUID(),expected_version:0,expected_sequence:String(protectedDraft.event_sequence)}),{status:409});
+  await shipmentService.change(actor.tenant_id,protectedDraft.id,'cancelled');
+  await page.locator('#shipment-workspace-filter').selectOption('working');
   await page.getByRole('button', {name:'Create shipment',exact:true}).click();
   await page.locator('#server-shipment-form [name=name]').fill('Northline pilot cargo');
   for (const [index, stop] of [['Wrocław','51.11','17.04'],['Kyiv','50.45','30.52']].entries()) {
@@ -942,19 +1023,23 @@ test('New customer registers, adds a company and creates a shipment visible on t
   await page.locator('#navigation a[href="#map"]').click();
   await page.locator('.leaflet-container').waitFor();
   assert.equal(await page.locator('.ux-device-position').count(),0);
-  await page.locator('.ux-route-stop').first().click();
+  await page.locator('#map-selection').selectOption('shipment:'+shipment.id);
+  await page.getByRole('button',{name:'Show on map',exact:true}).click();
+  await page.getByRole('checkbox',{name:'Road route',exact:true}).uncheck();
+  await page.locator('.ux-route-stop:visible').first().click();
   await page.locator('.leaflet-popup').getByRole('button',{name:'Shipment details'}).click();
   await page.locator('#detail-dialog[open]').waitFor();
   assert.match(await page.locator('#detail-dialog').innerText(), /Northline pilot cargo/);
   await page.keyboard.press('Escape');
   await page.locator('.fleet-manifest-list button').filter({hasText:'Northline pilot cargo'}).click();
+  await page.getByRole('checkbox',{name:'Road route',exact:true}).check();
   await page.getByText('Active · v1',{exact:true}).waitFor();
   await page.locator('.fleet-road-line').waitFor();
   assert.equal(await page.locator('.ux-device-position').count(),0);
   await capture('04-map');
   await page.locator('#navigation a[href="#shipments"]').click();
   await page.getByRole('button', { name:'Activate', exact:true }).click();
-  await until(async () => (await db.query("SELECT 1 FROM cargo_events WHERE event_type='status_changed'")).rowCount === 1);
+  await until(async () => (await db.query("SELECT 1 FROM cargo_events WHERE event_type='status_changed' AND shipment_id=$1",[shipment.id])).rowCount === 1);
   const { createIntegritas } = await import('../../services/gateway/src/proofs/integritas.js');
   const integritas = createIntegritas(db);
   const { rows: [event] } = await db.query("SELECT id,tenant_id FROM cargo_events WHERE event_type='status_changed'");

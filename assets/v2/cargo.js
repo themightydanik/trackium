@@ -1078,6 +1078,7 @@
       ? (serverViews.map ||= {}) : null;
     if (fleet && !server.state.data.shipments.some(s => s.id === fleet.shipment)) fleet.shipment = null;
     if (planner.draft && (!fleet || fleet.shipment !== planner.draft.shipment ||
+        server.state.data.shipments.some(s => s.id === fleet.shipment && s.archived_at) ||
         !TrackiumRoutePlanner.allowed(server.state.session))) planner.close(true);
     if (fleet) fleet.planner = planner.draft;
     const session = server.state.session;
@@ -1559,6 +1560,37 @@
       try {
         const id = target.dataset.serverId;
         dialogAnchor = { action: serverAction, record: id };
+        if (serverAction.startsWith('workspace:')) {
+          const operation = serverAction.split(':')[1];
+          const shipment = server.state.data?.shipments.find(row => row.id === id);
+          if (!shipment) return;
+          if (target.dataset.confirmed !== 'true') {
+            const copy = {
+              archive:['Archive shipment','This removes the shipment from working views. You can find and restore it in Archived.'],
+              restore:['Restore from archive','This moves the shipment back to history with its existing status.'],
+              delete:['Delete shipment','This permanently removes the draft from user lists. Its creation audit is retained.']
+            }[operation];
+            openDialog('<h2 id="dialog-title">' + copy[0] + ' · ' + escape(shipment.name) +
+              '</h2><p>' + copy[1] + '</p><div class="form-actions">' +
+              '<button type="button" class="button secondary" data-action="close-dialog">Back</button>' +
+              '<button type="button" class="button primary" data-server-action="' + serverAction +
+              '" data-server-id="' + escape(id) + '" data-confirmed="true" data-request-id="' +
+              crypto.randomUUID() + '" data-version="' + shipment.workspace_version + '" data-sequence="' +
+              shipment.event_sequence + '">Confirm ' + operation + '</button></div>');
+            return;
+          }
+          await server.mutate('/v1/shipments/' + id + '/workspace/' + operation,{
+            request_id:target.dataset.requestId,expected_version:Number(target.dataset.version),
+            expected_sequence:target.dataset.sequence
+          });
+          if (serverViews.map?.shipment === id) {
+            serverViews.map.shipment = null;
+            if (page() === 'map') render(true);
+          }
+          $('#detail-dialog').close();
+          toast({archive:'Shipment archived.',restore:'Shipment restored.',delete:'Draft deleted.'}[operation]);
+          return;
+        }
         if (serverAction === 'transition:cancelled' && target.dataset.confirmed !== 'true') {
           openDialog(
             '<h2 id="dialog-title">Cancel this shipment?</h2><p>This changes the shipment lifecycle on the Gateway. Existing permissions remain required.</p><div class="form-actions"><button class="button secondary" data-action="close-dialog">Keep shipment</button><button class="button primary" data-server-action="transition:cancelled" data-confirmed="true" data-server-id="' +
@@ -2036,9 +2068,16 @@
     }
   });
   document.addEventListener('change', function (event) {
-    if (event.target.id === 'fleet-filter') {
-      (serverViews.map ||= {}).fleetFilter = event.target.value;
+    if (['fleet-filter','shipment-workspace-filter'].includes(event.target.id)) {
+      const fleet = event.target.id === 'fleet-filter';
+      const key = fleet ? 'map' : 'shipments';
+      if (fleet && !planner.close()) {
+        event.target.value = serverViews.map?.fleetFilter || 'working';
+        return;
+      }
+      (serverViews[key] ||= {})[fleet ? 'fleetFilter' : 'workspaceFilter'] = event.target.value;
       render(true);
+      if (server.state.session?.customer) void server.setShipmentView(key,event.target.value);
       return;
     }
     if (event.target.id === 'planner-profile' && planner.draft) {
@@ -2125,6 +2164,7 @@
     $('#detail-dialog').close();
     render();
     $('#main').focus({ preventScroll: true });
+    if (lite && server.state.session?.customer) void server.refresh();
   });
   document.addEventListener('keydown', (event) => {
     const fullscreen = $('#fleet-v3[data-fullscreen="true"] #fleet-map-canvas');
