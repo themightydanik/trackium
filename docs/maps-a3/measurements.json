@@ -1,0 +1,940 @@
+[
+  {
+    "provider": "local",
+    "theme": "light",
+    "view": "kyiv-z7",
+    "settled": true,
+    "settleMs": 464,
+    "requests": 1,
+    "successful": 1,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.450509053586615,
+      30.520019531250004
+    ],
+    "zoom": 7,
+    "state": "overview",
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "local",
+    "theme": "light",
+    "view": "kyiv-z10",
+    "settled": true,
+    "settleMs": 796,
+    "requests": 8,
+    "successful": 6,
+    "unsuccessful": 2,
+    "networkErrors": [],
+    "center": [
+      50.450509053586615,
+      30.52413940429688
+    ],
+    "zoom": 10,
+    "state": "partial",
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "local",
+    "theme": "light",
+    "view": "kyiv-z13",
+    "settled": true,
+    "settleMs": 720,
+    "requests": 10,
+    "successful": 10,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.45039974902326,
+      30.52362442016602
+    ],
+    "zoom": 13,
+    "state": "ready",
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "local",
+    "theme": "light",
+    "view": "kyiv-z16",
+    "settled": true,
+    "settleMs": 276,
+    "requests": 1,
+    "successful": 1,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 16,
+    "state": "ready",
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "local",
+    "theme": "light",
+    "view": "kyiv-zhytomyr",
+    "settled": true,
+    "settleMs": 358,
+    "requests": 9,
+    "successful": 3,
+    "unsuccessful": 6,
+    "networkErrors": [],
+    "center": [
+      50.352470894936836,
+      29.591674804687504
+    ],
+    "zoom": 9,
+    "state": "partial",
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "local",
+    "theme": "light",
+    "view": "lviv-z13",
+    "settled": true,
+    "settleMs": 520,
+    "requests": 6,
+    "successful": 6,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      49.83975383204511,
+      24.0296745300293
+    ],
+    "zoom": 13,
+    "state": "partial",
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "local",
+    "theme": "light",
+    "view": "odesa-z13",
+    "settled": true,
+    "settleMs": 77,
+    "requests": 6,
+    "successful": 0,
+    "unsuccessful": 6,
+    "networkErrors": [],
+    "center": [
+      46.48255552297671,
+      30.723266601562504
+    ],
+    "zoom": 13,
+    "state": "fallback",
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "openfreemap",
+    "theme": "light",
+    "view": "kyiv-z7",
+    "settled": true,
+    "settleMs": 1551,
+    "requests": 31,
+    "successful": 31,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 7,
+    "state": null,
+    "visibleFeatureLayers": [
+      "boundary",
+      "landuse",
+      "park",
+      "place",
+      "transportation",
+      "water",
+      "waterway"
+    ],
+    "rendererErrors": [],
+    "styleFetchMs": 97
+  },
+  {
+    "provider": "openfreemap",
+    "theme": "light",
+    "view": "kyiv-z10",
+    "settled": true,
+    "settleMs": 828,
+    "requests": 6,
+    "successful": 6,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 10,
+    "state": null,
+    "visibleFeatureLayers": [
+      "boundary",
+      "landcover",
+      "landuse",
+      "park",
+      "place",
+      "transportation",
+      "transportation_name",
+      "water",
+      "waterway"
+    ],
+    "rendererErrors": []
+  },
+  {
+    "provider": "openfreemap",
+    "theme": "light",
+    "view": "kyiv-z13",
+    "settled": true,
+    "settleMs": 839,
+    "requests": 9,
+    "successful": 9,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 13,
+    "state": null,
+    "visibleFeatureLayers": [
+      "aeroway",
+      "landcover",
+      "landuse",
+      "park",
+      "place",
+      "transportation",
+      "water",
+      "waterway"
+    ],
+    "rendererErrors": []
+  },
+  {
+    "provider": "openfreemap",
+    "theme": "light",
+    "view": "kyiv-z16",
+    "settled": true,
+    "settleMs": 734,
+    "requests": 3,
+    "successful": 3,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 16,
+    "state": null,
+    "visibleFeatureLayers": [
+      "building",
+      "landcover",
+      "landuse",
+      "park",
+      "place",
+      "transportation",
+      "water",
+      "waterway"
+    ],
+    "rendererErrors": []
+  },
+  {
+    "provider": "openfreemap",
+    "theme": "light",
+    "view": "kyiv-zhytomyr",
+    "settled": true,
+    "settleMs": 712,
+    "requests": 8,
+    "successful": 8,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.35265082994693,
+      29.591149999999995
+    ],
+    "zoom": 9,
+    "state": null,
+    "visibleFeatureLayers": [
+      "boundary",
+      "landcover",
+      "landuse",
+      "park",
+      "place",
+      "transportation",
+      "transportation_name",
+      "water",
+      "waterway"
+    ],
+    "rendererErrors": []
+  },
+  {
+    "provider": "openfreemap",
+    "theme": "light",
+    "view": "lviv-z13",
+    "settled": true,
+    "settleMs": 415,
+    "requests": 6,
+    "successful": 6,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      49.8397,
+      24.0297
+    ],
+    "zoom": 13,
+    "state": null,
+    "visibleFeatureLayers": [
+      "aerodrome_label",
+      "aeroway",
+      "landcover",
+      "landuse",
+      "park",
+      "place",
+      "transportation",
+      "transportation_name",
+      "water",
+      "waterway"
+    ],
+    "rendererErrors": []
+  },
+  {
+    "provider": "openfreemap",
+    "theme": "light",
+    "view": "odesa-z13",
+    "settled": true,
+    "settleMs": 320,
+    "requests": 6,
+    "successful": 6,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      46.4825,
+      30.7233
+    ],
+    "zoom": 13,
+    "state": null,
+    "visibleFeatureLayers": [
+      "aeroway",
+      "landcover",
+      "landuse",
+      "park",
+      "transportation",
+      "water",
+      "waterway"
+    ],
+    "rendererErrors": []
+  },
+  {
+    "provider": "raster",
+    "theme": "light",
+    "view": "kyiv-z7",
+    "settled": true,
+    "settleMs": 411,
+    "requests": 18,
+    "successful": 18,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 7,
+    "state": null,
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "raster",
+    "theme": "light",
+    "view": "kyiv-z10",
+    "settled": true,
+    "settleMs": 287,
+    "requests": 18,
+    "successful": 18,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 10,
+    "state": null,
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "raster",
+    "theme": "light",
+    "view": "kyiv-z13",
+    "settled": true,
+    "settleMs": 333,
+    "requests": 21,
+    "successful": 21,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 13,
+    "state": null,
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "raster",
+    "theme": "light",
+    "view": "kyiv-z16",
+    "settled": true,
+    "settleMs": 418,
+    "requests": 28,
+    "successful": 28,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 16,
+    "state": null,
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "raster",
+    "theme": "light",
+    "view": "kyiv-zhytomyr",
+    "settled": true,
+    "settleMs": 263,
+    "requests": 18,
+    "successful": 18,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.35265082994693,
+      29.591149999999995
+    ],
+    "zoom": 9,
+    "state": null,
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "raster",
+    "theme": "light",
+    "view": "lviv-z13",
+    "settled": true,
+    "settleMs": 362,
+    "requests": 24,
+    "successful": 24,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      49.8397,
+      24.0297
+    ],
+    "zoom": 13,
+    "state": null,
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "raster",
+    "theme": "light",
+    "view": "odesa-z13",
+    "settled": true,
+    "settleMs": 262,
+    "requests": 18,
+    "successful": 18,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      46.4825,
+      30.7233
+    ],
+    "zoom": 13,
+    "state": null,
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "local",
+    "theme": "dark",
+    "view": "kyiv-z7",
+    "settled": true,
+    "settleMs": 438,
+    "requests": 1,
+    "successful": 1,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.450509053586615,
+      30.520019531250004
+    ],
+    "zoom": 7,
+    "state": "overview",
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "local",
+    "theme": "dark",
+    "view": "kyiv-z10",
+    "settled": true,
+    "settleMs": 846,
+    "requests": 8,
+    "successful": 6,
+    "unsuccessful": 2,
+    "networkErrors": [],
+    "center": [
+      50.450509053586615,
+      30.52413940429688
+    ],
+    "zoom": 10,
+    "state": "partial",
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "local",
+    "theme": "dark",
+    "view": "kyiv-z13",
+    "settled": true,
+    "settleMs": 605,
+    "requests": 10,
+    "successful": 10,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.45039974902326,
+      30.52362442016602
+    ],
+    "zoom": 13,
+    "state": "ready",
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "local",
+    "theme": "dark",
+    "view": "kyiv-z16",
+    "settled": true,
+    "settleMs": 243,
+    "requests": 1,
+    "successful": 1,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 16,
+    "state": "ready",
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "local",
+    "theme": "dark",
+    "view": "kyiv-zhytomyr",
+    "settled": true,
+    "settleMs": 294,
+    "requests": 9,
+    "successful": 3,
+    "unsuccessful": 6,
+    "networkErrors": [],
+    "center": [
+      50.352470894936836,
+      29.591674804687504
+    ],
+    "zoom": 9,
+    "state": "partial",
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "local",
+    "theme": "dark",
+    "view": "lviv-z13",
+    "settled": true,
+    "settleMs": 546,
+    "requests": 6,
+    "successful": 6,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      49.83975383204511,
+      24.0296745300293
+    ],
+    "zoom": 13,
+    "state": "partial",
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "local",
+    "theme": "dark",
+    "view": "odesa-z13",
+    "settled": true,
+    "settleMs": 85,
+    "requests": 6,
+    "successful": 0,
+    "unsuccessful": 6,
+    "networkErrors": [],
+    "center": [
+      46.48255552297671,
+      30.723266601562504
+    ],
+    "zoom": 13,
+    "state": "fallback",
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "openfreemap",
+    "theme": "dark",
+    "view": "kyiv-z7",
+    "settled": true,
+    "settleMs": 996,
+    "requests": 15,
+    "successful": 15,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 7,
+    "state": null,
+    "visibleFeatureLayers": [
+      "boundary",
+      "landuse",
+      "place",
+      "transportation",
+      "transportation_name",
+      "water",
+      "waterway"
+    ],
+    "rendererErrors": [],
+    "styleFetchMs": 84
+  },
+  {
+    "provider": "openfreemap",
+    "theme": "dark",
+    "view": "kyiv-z10",
+    "settled": true,
+    "settleMs": 528,
+    "requests": 6,
+    "successful": 6,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 10,
+    "state": null,
+    "visibleFeatureLayers": [
+      "boundary",
+      "landuse",
+      "place",
+      "transportation",
+      "water",
+      "waterway"
+    ],
+    "rendererErrors": []
+  },
+  {
+    "provider": "openfreemap",
+    "theme": "dark",
+    "view": "kyiv-z13",
+    "settled": true,
+    "settleMs": 546,
+    "requests": 8,
+    "successful": 8,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 13,
+    "state": null,
+    "visibleFeatureLayers": [
+      "landcover",
+      "landuse",
+      "place",
+      "transportation",
+      "transportation_name",
+      "water",
+      "waterway"
+    ],
+    "rendererErrors": []
+  },
+  {
+    "provider": "openfreemap",
+    "theme": "dark",
+    "view": "kyiv-z16",
+    "settled": true,
+    "settleMs": 449,
+    "requests": 2,
+    "successful": 2,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 16,
+    "state": null,
+    "visibleFeatureLayers": [
+      "building",
+      "landcover",
+      "transportation",
+      "water",
+      "waterway"
+    ],
+    "rendererErrors": []
+  },
+  {
+    "provider": "openfreemap",
+    "theme": "dark",
+    "view": "kyiv-zhytomyr",
+    "settled": true,
+    "settleMs": 459,
+    "requests": 8,
+    "successful": 8,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.35265082994693,
+      29.591149999999995
+    ],
+    "zoom": 9,
+    "state": null,
+    "visibleFeatureLayers": [
+      "boundary",
+      "landuse",
+      "place",
+      "transportation",
+      "water",
+      "waterway"
+    ],
+    "rendererErrors": []
+  },
+  {
+    "provider": "openfreemap",
+    "theme": "dark",
+    "view": "lviv-z13",
+    "settled": true,
+    "settleMs": 414,
+    "requests": 6,
+    "successful": 6,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      49.8397,
+      24.0297
+    ],
+    "zoom": 13,
+    "state": null,
+    "visibleFeatureLayers": [
+      "aeroway",
+      "landcover",
+      "landuse",
+      "transportation",
+      "water",
+      "waterway"
+    ],
+    "rendererErrors": []
+  },
+  {
+    "provider": "openfreemap",
+    "theme": "dark",
+    "view": "odesa-z13",
+    "settled": true,
+    "settleMs": 313,
+    "requests": 6,
+    "successful": 6,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      46.4825,
+      30.7233
+    ],
+    "zoom": 13,
+    "state": null,
+    "visibleFeatureLayers": [
+      "aeroway",
+      "landcover",
+      "transportation",
+      "water",
+      "waterway"
+    ],
+    "rendererErrors": []
+  },
+  {
+    "provider": "raster",
+    "theme": "dark",
+    "view": "kyiv-z7",
+    "settled": true,
+    "settleMs": 529,
+    "requests": 18,
+    "successful": 18,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 7,
+    "state": null,
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "raster",
+    "theme": "dark",
+    "view": "kyiv-z10",
+    "settled": true,
+    "settleMs": 339,
+    "requests": 18,
+    "successful": 18,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 10,
+    "state": null,
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "raster",
+    "theme": "dark",
+    "view": "kyiv-z13",
+    "settled": true,
+    "settleMs": 347,
+    "requests": 21,
+    "successful": 21,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 13,
+    "state": null,
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "raster",
+    "theme": "dark",
+    "view": "kyiv-z16",
+    "settled": true,
+    "settleMs": 430,
+    "requests": 28,
+    "successful": 28,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.4504,
+      30.5236
+    ],
+    "zoom": 16,
+    "state": null,
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "raster",
+    "theme": "dark",
+    "view": "kyiv-zhytomyr",
+    "settled": true,
+    "settleMs": 321,
+    "requests": 18,
+    "successful": 18,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      50.35265082994693,
+      29.591149999999995
+    ],
+    "zoom": 9,
+    "state": null,
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "raster",
+    "theme": "dark",
+    "view": "lviv-z13",
+    "settled": true,
+    "settleMs": 921,
+    "requests": 24,
+    "successful": 24,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      49.8397,
+      24.0297
+    ],
+    "zoom": 13,
+    "state": null,
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "raster",
+    "theme": "dark",
+    "view": "odesa-z13",
+    "settled": true,
+    "settleMs": 651,
+    "requests": 18,
+    "successful": 18,
+    "unsuccessful": 0,
+    "networkErrors": [],
+    "center": [
+      46.4825,
+      30.7233
+    ],
+    "zoom": 13,
+    "state": null,
+    "visibleFeatureLayers": [],
+    "rendererErrors": []
+  },
+  {
+    "provider": "local",
+    "theme": "dark",
+    "view": "simulated-provider-failure",
+    "intercepted": 9,
+    "state": "fallback",
+    "settleMs": 514
+  },
+  {
+    "provider": "openfreemap",
+    "theme": "dark",
+    "view": "simulated-provider-failure",
+    "intercepted": 10,
+    "state": "provider-fallback",
+    "settleMs": 8251
+  },
+  {
+    "provider": "raster",
+    "theme": "dark",
+    "view": "simulated-provider-failure",
+    "intercepted": 18,
+    "state": "provider-fallback",
+    "settleMs": 8491
+  }
+]

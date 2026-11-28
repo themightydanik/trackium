@@ -54,11 +54,12 @@ const fixture = {
     commitment: { event_type: 'temperature_excursion', source_trust: 'synthetic' }
   }
 };
-async function fixturePage(width = 1440, scheme = 'light', source = {}) {
+async function fixturePage(width = 1440, scheme = 'light', source = {}, contextOptions = {}) {
   const context = await browser.newContext({
     viewport: { width, height: 1000 },
     colorScheme: scheme,
-    hasTouch: source.touch === true
+    hasTouch: source.touch === true,
+    ...contextOptions
   });
   if (source.init) await context.addInitScript(source.init);
   await context.route('**/v1/**', async (route) => {
@@ -218,7 +219,7 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}) {
   return { context, page };
 }
 
-async function start(rootDir = ROOT, roadTiles, vectorTiles) {
+async function start(rootDir = ROOT, roadTiles, vectorTiles, browserOptions = {}) {
   const web = roadTiles || vectorTiles ? (await import('../../services/gateway/src/cargo/web.js')).createWebHandler({
     webEnabled: true, webRoot: rootDir, roadTiles, vectorTiles
   }) : null;
@@ -253,7 +254,8 @@ async function start(rootDir = ROOT, roadTiles, vectorTiles) {
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
     headless: true,
-    args: ['--no-sandbox']
+    args: ['--no-sandbox'],
+    ...browserOptions
   });
 }
 async function stop() {
