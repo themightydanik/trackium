@@ -14,7 +14,7 @@
     return Number.isFinite(n) && n >= min && n <= max && Math.round(n*scale)/scale === n ? n : null;
   };
   function point(row) {
-    const latitude = number(row.latitude,-85,85,6), longitude = number(row.longitude,-180,180,6);
+    const latitude = number(row.latitude,-90,90,6), longitude = number(row.longitude,-180,180,6);
     return latitude === null || longitude === null ? null : {latitude,longitude};
   }
   const stopName = (index,length) => index === 0 ? 'Origin' : index === length-1 ? 'Destination' : 'Waypoint ' + index;
@@ -100,7 +100,7 @@
         if (!draft?.rows[index]) return;
         this.edit(d => {
           Object.assign(d.rows[index], {
-            latitude:Math.max(-85,Math.min(85,latlng.lat)).toFixed(6),
+            latitude:Math.max(-90,Math.min(90,latlng.lat)).toFixed(6),
             longitude:((((latlng.lng + 180) % 360 + 360) % 360) - 180).toFixed(6)
           });
           d.pick = null;
@@ -137,7 +137,7 @@
           onSaved(shipment);
         } catch (error) {
           if (draft !== owner) return;
-          const definitive = [400,403,404,422].includes(error.status);
+          const definitive = [400,403,404,409,422].includes(error.status);
           if (definitive) owner.saveInput = null;
           owner.error = definitive ? error.message :
             'Shipment status is uncertain. Retry the same save before leaving this workspace.';
