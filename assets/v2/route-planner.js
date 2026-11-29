@@ -165,12 +165,13 @@
       clearAddress(row) {
         row.search?.controller?.abort();
         row.search = null;
-        // Coordinates changed independently of address search: neither a confirmed
-        // geocoded label nor an unconfirmed typed address describes the new point.
+        // A map-picked point must not inherit a confirmed or merely typed address.
+        // A blank stop has no previous address to invalidate.
+        const hadAddress = Boolean(row.geocoded || row.name?.trim() || row.query?.trim());
         row.name = '';
         row.query = '';
         row.geocoded = null;
-        row.moved = true;
+        row.moved = hadAddress || Boolean(row.moved);
       },
       move(index, latlng) {
         if (!draft?.rows[index]) return;
