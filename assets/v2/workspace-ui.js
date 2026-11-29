@@ -397,11 +397,6 @@
     const options = (prefix, records, name) => records.map(record =>
       '<option value="' + prefix + ':' + esc(record.id) + '">' + esc(name(record)) + '</option>').join('');
     return (
-      (picker && isLite() ? '<div class="ops-map-tools"><label for="map-selection">Map objects</label>' +
-        '<select class="text-input" id="map-selection"><option value="">All routes and positions</option>' +
-        options('shipment', data.shipments, item => item.name) +
-        options('device', data.devices.filter(C.reportedPosition).map(item => item.registry), item => item.label) +
-        '</select><button class="button secondary" type="button" data-fit-report-map>Show on map</button></div>' : '') +
       '<div id="workspace-map" class="ux-geo" role="region" aria-label="Geographic routes and last reported positions"></div>' +
       (external || isLite() && document.documentElement.dataset.vectorTileRelease ?
         '<div class="vector-map-status" role="status"><span class="open-map-loading">Loading OpenFreeMap…</span>' +
@@ -409,6 +404,11 @@
         '<span class="vector-map-partial">Vector road coverage is partial at this view.</span>' +
         '<span class="vector-map-renderer">Vector renderer unavailable. Showing the available basemap.</span>' +
         '<span class="vector-map-fallback">Vector roads unavailable at this view. Showing the available basemap.</span></div>' : '') +
+      (picker && isLite() ? '<div class="ops-map-tools"><label for="map-selection">Map objects</label>' +
+        '<select class="text-input" id="map-selection"><option value="">All routes and positions</option>' +
+        options('shipment', data.shipments, item => item.name) +
+        options('device', data.devices.filter(C.reportedPosition).map(item => item.registry), item => item.label) +
+        '</select><button class="button secondary" type="button" data-fit-report-map>Show on map</button></div>' : '') +
       '<div class="lite-map-key" aria-label="Map legend"><span class="planned">Planned checkpoints</span>' +
       (fleet ? '<span class="calculated">Calculated road route</span>' : '') +
       '<span class="reported">Last reported positions</span></div>' +
@@ -544,6 +544,8 @@
       activity + '</div></div>' + board;
   }
 
+  const roadStateLabel = state => ({active:'Active',approved:'Approved',proposed:'Proposed'})[state] ?? 'Unavailable';
+
   function fleetRoute(road, selected, customer) {
     if (!selected) return '<p>Select a shipment to inspect its road plan.</p>';
     if (!customer) return '<p>Road revisions require a company sign-in.</p>';
@@ -553,7 +555,7 @@
       changed:'Route changed while loading. Checking again on the next refresh.',
       none:'No active road route.'
     };
-    const revision = road?.revision;
+    const revision = road?.displayRevision ?? road?.revision;
     if (!revision) return '<p role="status">' + entries[road?.status || 'loading'] + '</p>' +
       (road?.status === 'unavailable' ? '<button type="button" class="button secondary" data-fleet-retry>Retry route</button>' : '');
     const calc = revision.calculation;
@@ -561,25 +563,37 @@
     const distance = Number.isFinite(route?.distance_m) ? (route.distance_m / 1000).toLocaleString(undefined, {maximumFractionDigits:1}) + ' km' : 'Unavailable';
     const minutes = Number.isFinite(route?.estimated_duration_s) ? Math.ceil(route.estimated_duration_s / 60) : null;
     const duration = minutes === null ? 'Unavailable' : (minutes >= 60 ? Math.floor(minutes / 60) + ' h ' : '') + minutes % 60 + ' min';
-    const stops = C.roadGeometry(revision) ? revision.stops : [];
+    const stops = C.routeGeometry(revision) ? revision.stops : [];
     const warnings = {
       STATIC_OSM_SNAPSHOT:'Calculated from static road data. ETA is an estimate.',
       COVERAGE_MAY_BE_INCOMPLETE:'Road network coverage may be incomplete.',
       HGV_RESTRICTIONS_MAY_BE_INCOMPLETE:'Truck restrictions may be incomplete.'
     };
-    return '<div class="fleet-summary"><span class="badge">Active · v' + esc(revision.version) + '</span>' +
+    return '<div class="fleet-summary"><span class="badge">' + roadStateLabel(revision.state) + ' · v' + esc(revision.version) + '</span>' +
       '<span>' + (calc?.profile === 'truck' ? 'Truck' : calc?.profile === 'auto' ? 'Passenger car' : 'Profile unavailable') +
       '</span></div><dl class="fleet-estimates"><div><dt>Distance</dt><dd>' + distance +
       '</dd></div><div><dt>Estimated duration</dt><dd>' + duration + '</dd></div></dl>' +
-      (stops.length ? '<ol class="fleet-stops" aria-label="Calculated route stops">' + stops.map((point, index) =>
+      (stops.length ? '<details><summary>Calculated route stops · ' + stops.length + '</summary><ol class="fleet-stops" aria-label="Calculated route stops">' + stops.map((point, index) =>
         '<li><strong>' + (index === 0 ? 'Origin' : index === stops.length - 1 ? 'Destination' : 'Waypoint ' + index) +
         '</strong><span>' + point.latitude.toFixed(4) + ', ' + point.longitude.toFixed(4) + '</span></li>').join('') +
-        '</ol>' : '<p role="status">Road geometry unavailable.</p>') +
+        '</ol></details>' : '<p role="status">Road geometry unavailable.</p>') +
       arr(calc?.warnings).filter(key => Object.hasOwn(warnings,key)).map(key => '<p class="fleet-warning">' + warnings[key] + '</p>').join('') +
       '<details><summary>Graph provenance</summary>' + fields([
         ['Graph release', calc?.graph?.id], ['Engine version', calc?.graph?.engine_version],
         ['OSM snapshot', calc?.graph?.osm_snapshot], ['Calculated at', calc?.calculated_at]
       ]) + '</details>';
+  }
+
+  function checkpointList(points) {
+    return '<ol class="shipment-checkpoints">' + points.map((point,index) =>
+      '<li><span>' + (index + 1) + '</span><strong>' + esc(point.name) +
+      '</strong><small>' + (point.visited_at ? 'Visited · ' + date(point.visited_at) : 'Planned') +
+      '</small></li>').join('') + '</ol>';
+  }
+
+  function shipmentDisclosure(label, content) {
+    return '<details class="shipment-disclosure" data-view-key="shipment-section:' + esc(label) +
+      '"><summary>' + esc(label) + '</summary>' + content + '</details>';
   }
 
   function mapWorkspace(data, view, state) {
@@ -631,23 +645,27 @@
       'data-fleet-panel="' + key + '" aria-controls="fleet-' + key + '" aria-expanded="' + expanded + '">' +
       icon(iconName) + '<span>' + label + '</span></button>';
     const fullscreen = view.fleetFullscreen === true;
+    const routeState = (road?.displayRevision ?? road?.revision)?.state;
+    const newShipment = '<button type="button" class="button" data-planner="new">+ New shipment</button>';
     const canvas = '<section class="fleet-map-canvas" id="fleet-map-canvas" aria-label="Fleet map canvas"' +
       (fullscreen ? ' role="dialog" aria-modal="true"' : '') + '>' +
       '<div class="fleet-map-heading"><h2>Fleet operations</h2>' +
+      (selected ? '<div class="fleet-canvas-selection"><strong>' + esc(selected.name) + '</strong>' +
+        (routeState ? '<span>' + roadStateLabel(routeState) + ' road route</span>' : '') + '</div>' : '') +
       panelToggle('map-canvas',fullscreen ? 'Exit full screen' : 'Full screen',fullscreen ? 'minimize' : 'maximize',fullscreen) + '</div>' +
+      (view.planner ? '<p class="planner-map-note">' + (view.planner.pick == null
+        ? 'Dotted circles show draft stops. Dashed violet lines show the calculated preview.'
+        : 'Choose a point on the map or press Enter to use the map center.') + '</p>' : '') +
+      map(data,true,true) +
       '<div class="fleet-map-toolbar"><fieldset><legend class="sr-only">Map layers</legend>' +
       [['planned','Planned'],['calculated','Road route'],['observed','Reported GPS']].map(([key,label]) =>
         '<label><input type="checkbox" data-fleet-layer="' + key + '" ' + (layers[key] !== false ? 'checked' : '') + '>' +
         '<span>' + label + '</span></label>').join('') + '</fieldset>' +
-        '<button type="button" class="button secondary" data-fleet-kyiv aria-controls="workspace-map">' +
-        'Go to Kyiv — Zhytomyr</button></div>' +
-      (view.planner ? '<p class="planner-map-note">' + (view.planner.pick == null
-        ? 'Dotted circles show draft stops. Dashed violet lines show the calculated preview.'
-        : 'Choose a point on the map or press Enter to use the map center.') + '</p>' : '') +
-      map(data,true,true) + '</section>';
+          '</div>' +
+      '</section>';
     const explorer = '<aside class="fleet-manifest" id="fleet-explorer" aria-labelledby="fleet-manifest-heading">' +
       '<h2 id="fleet-manifest-heading">Fleet Explorer <span>' + data.shipments.length + '</span></h2>' +
-      (planner.allowed(state.session) ? '<button type="button" class="button" data-planner="new">+ New shipment</button>' : '') +
+      (planner.allowed(state.session) ? newShipment : '') +
       '<label class="sr-only" for="fleet-query">Search shipments or devices</label><input id="fleet-query" class="text-input" type="search" placeholder="Search shipments or devices" value="' +
       esc(view.fleetQuery || '') + '"><label class="sr-only" for="fleet-filter">Shipment status</label>' +
       '<select class="text-input" id="fleet-filter">' + statuses.map(key => '<option value="' + key + '"' +
@@ -663,11 +681,12 @@
       ' data-explorer="' + (view.fleetExplorer ?? 'auto') + '" data-inspector="' + (view.fleetInspector ?? 'auto') +
       '" data-fullscreen="' + fullscreen + '"><div class="fleet-command">' +
       panelToggle('explorer','Fleet Explorer','panel-left',view.fleetExplorer ?? !matchMedia('(max-width: 1000px)').matches) +
-      panelToggle('inspector','Shipment Inspector','panel-right',view.fleetInspector ?? !matchMedia('(max-width: 1000px)').matches) + '</div>' +
+      panelToggle('inspector','Shipment Inspector','panel-right',view.fleetInspector ?? !matchMedia('(max-width: 1000px)').matches) +
+      (planner.allowed(state.session) ? newShipment : '') + '</div>' +
       explorer + canvas +
       '<section class="fleet-context" id="fleet-inspector" aria-label="Shipment context">' +
       '<header><div><h2>' + (selected ? esc(selected.name) : 'Shipment Inspector') + '</h2>' +
-      (selected ? '<span class="badge">' + esc(C.label(selected.status)) + '</span> <small>' + esc(selected.id) + '</small>' : '') +
+      (selected ? '<span class="badge">' + esc(C.label(selected.status)) + '</span>' : '') +
       '</div><button type="button" class="button secondary fleet-sheet-toggle" data-fleet-panel="inspector" ' +
       'aria-controls="fleet-inspector-body" aria-expanded="' + (view.fleetInspector ?? !matchMedia('(max-width: 1000px)').matches) +
       '">Details</button></header><div id="fleet-inspector-body">' +
@@ -676,15 +695,16 @@
       (selected ? '<div class="fleet-context-actions">' +
         (!selected.archived_at && planner.allowed(state.session) ?
           '<button type="button" class="button" data-planner="' +
-          (C.roadGeometry(road?.revision) ? 'active' : 'import') + '">Edit route</button>' +
-          '<details data-view-key="route-options"><summary>Route editing options</summary>' +
-          '<button type="button" class="button secondary" data-planner="blank">Start blank route</button></details>' : '') +
+          (C.roadGeometry(road?.revision) ? 'active' : 'import') + '">Edit route</button>' : '') +
         '<button class="button secondary" type="button" data-fleet-fit>Fit shipment</button>' +
-        action('Shipment details','view-shipment',selected.id) + shipmentWorkspaceActions(selected,state) + '</div>' : '') +
-      '<div class="fleet-context-grid"><div><h3>Calculated road route</h3>' + fleetRoute(road,selected,state.session.customer) +
-      '</div><div><h3>Planned checkpoints</h3>' + (selected ? routeStrip(arr(selected.checkpoints?.length ? selected.checkpoints : selected.route)) :
-        '<p>Select a shipment to see its planned stops.</p>') +
-      (linked ? '<h3>' + esc(linked.registry.label) + '</h3>' + deviceFacts(linked) + movement : '') + '</div></div>' + events) +
+        action('Shipment details','view-shipment',selected.id) + '</div>' : '') +
+      '<div class="fleet-route-summary"><h3>Calculated road route</h3>' + fleetRoute(road,selected,state.session.customer) +
+      '</div>' + (selected ? shipmentDisclosure('Planned checkpoints',
+        checkpointList(arr(selected.checkpoints?.length ? selected.checkpoints : selected.route))) : '') +
+      (linked ? shipmentDisclosure('Assigned device · ' + linked.registry.label,deviceFacts(linked)) + movement : '') +
+      (events ? shipmentDisclosure('Shipment events',events) : '')) +
+      (selected && !view.planner && !selected.archived_at && planner.allowed(state.session)
+        ? shipmentDisclosure('Route editing options','<button type="button" class="button secondary" data-planner="blank">Start blank route</button>') : '') +
       root.TrackiumRouteLifecycle.nextAction(view.lifecycle) +
       (view.lifecycle ? '<details class="fleet-history" data-view-key="fleet-history"><summary>Route history</summary>' +
         root.TrackiumRouteLifecycle.render(view.lifecycle) + '</details>' : '') + '</div></section>' +
@@ -1100,7 +1120,7 @@
       record = data.shipments.find((s) => s.id === id);
       if (!record) return null;
       title = record.name;
-      body =
+      body = '<div class="shipment-detail-sheet">' +
         fields([
           ['Status', record.status],
           ['Device', record.device_id],
@@ -1108,7 +1128,7 @@
           ['Identifier', record.id]
         ]) +
         deviceLink(record.device_id, data) +
-        panel(
+        shipmentDisclosure(
           'Latest linked device observation',
           (() => {
             const d = data.devices.find((x) => x.registry.id === record.device_id),
@@ -1124,7 +1144,7 @@
               : '<p>Linked device is not in the current device page. Open Devices to browse it.</p>';
           })()
         ) +
-        panel(
+        shipmentDisclosure(
           'Cargo conditions',
           fields([
             ['Minimum temperature (°C)', record.conditions?.temperature_min_c],
@@ -1133,9 +1153,10 @@
             ['Route deviation limit (m)', record.conditions?.max_deviation_m]
           ])
         ) +
-        panel(
+        shipmentDisclosure(
           'Route & checkpoints',
-          (isLite() ? routeStrip(arr(record.checkpoints)) : '') + '<ol class="ux-timeline">' +
+          checkpointList(arr(record.checkpoints?.length ? record.checkpoints : record.route)) +
+          shipmentDisclosure('Checkpoint coordinates & provenance','<ol class="ux-timeline">' +
             arr(record.checkpoints)
               .map(
                 (cp) =>
@@ -1151,9 +1172,9 @@
                   '</li>'
               )
               .join('') +
-            '</ol>'
+            '</ol>')
         ) +
-        panel(
+        shipmentDisclosure(
           'Event history',
           arr(data.events)
             .filter((e) => e.shipment_id === id)
@@ -1169,7 +1190,7 @@
             )
             .join('') || 'No events'
         ) +
-        panel('Linked proofs', proofCards(arr(data.proofs).filter((p) => p.shipment_id === id), data.nativeWorkspace));
+        shipmentDisclosure('Linked proofs', proofCards(arr(data.proofs).filter((p) => p.shipment_id === id), data.nativeWorkspace)) + '</div>';
     } else if (type === 'device') {
       const d = data.devices.find((x) => x.registry.id === id);
       if (!d) return null;

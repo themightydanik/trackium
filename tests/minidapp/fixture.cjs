@@ -82,6 +82,7 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
     if (p === '/v1/session')
       data = {
         ...(source.customer ? {customer:true, role:source.role || 'owner', company_name:'Northline · browser fixture'} : {}),
+        ...(source.sessionId && {id:source.sessionId}),
         tenant_id: source.tenant ?? 'synthetic-browser-fixture',
         audience: 'test-only',
         expires_at: '2099-01-01T00:00:00Z',

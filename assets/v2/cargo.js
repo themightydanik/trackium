@@ -1076,6 +1076,10 @@
       (serverViews[renderedPage] ||= {}).scroll = window.scrollY;
     const fleet = lite && current === 'map' && server.state.connected && !state.demo && server.state.data
       ? (serverViews.map ||= {}) : null;
+    if (fleet && !Object.hasOwn(fleet,'shipment')) {
+      fleet.shipment = server.fleetSelection();
+      if (fleet.shipment) fleet.fleetInspector = true;
+    }
     if (fleet && !server.state.data.shipments.some(s => s.id === fleet.shipment) &&
         !(planner.draft?.saved && fleet.shipment === planner.draft.shipment)) fleet.shipment = null;
     if (planner.draft && (!fleet || (fleet.shipment || null) !== planner.draft.shipment ||
@@ -1485,10 +1489,6 @@
         $('#fleet-inspector').scrollIntoView({block:'nearest'});
       return;
     }
-    if (target?.hasAttribute('data-fleet-kyiv') && page() === 'map') {
-      TrackiumComponents.focusKyiv();
-      return;
-    }
     if (target?.hasAttribute('data-fleet-fit')) {
       const id = serverViews.map?.shipment;
       if (id) TrackiumComponents.focusShipment(id);
@@ -1587,6 +1587,7 @@
           });
           if (serverViews.map?.shipment === id) {
             serverViews.map.shipment = null;
+            server.fleetSelection(null);
             if (page() === 'map') render(true);
           }
           $('#detail-dialog').close();
@@ -1987,7 +1988,9 @@
     if (action === 'new') {
       if (!planner.close()) return;
       view.shipment = null;
+      server.fleetSelection(null);
       view.fleetInspector = true;
+      if (matchMedia('(max-width: 1000px)').matches) view.fleetExplorer = false;
       planner.startNew();
       render(true);
       $('#planner-shipment-name')?.focus();
@@ -1996,6 +1999,7 @@
     if (action === 'save') {
       void planner.saveShipment(shipment => {
         view.shipment = shipment.id;
+        server.fleetSelection(shipment.id);
         view.fleetFilter = 'working';
         server.revealShipment(shipment.id);
         void server.setShipmentView('map','working');
@@ -2067,6 +2071,7 @@
     if (view.shipment !== id) server.revealShipment(null);
     if (id && view.shipment !== id) view.fleetInspector = true;
     view.shipment = id;
+    server.fleetSelection(id);
     render(true);
     return true;
   }

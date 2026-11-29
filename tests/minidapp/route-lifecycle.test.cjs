@@ -95,8 +95,10 @@ test('proposal confirmation, retry and repeated clicks use one logical operation
           return {body:{generation:2,active_revision_id:null,replayed:true,revision:detail({...roads[0],state:'proposed'})}};
         }
         const active = path.endsWith('/active');
+        const record = {...roads[0],state:'proposed'};
         return {body:{generation:posts.length ? 2 : 1,active_revision_id:null,
-          ...(active ? {revision:null} : {revisions:posts.length ? [{...roads[0],state:'proposed'}] : []})}};
+          ...(active ? {revision:null} : path.endsWith('/road-routes') ? {revisions:posts.length ? [record] : []} :
+            {revision:detail(record)})}};
       }};
     const {page,context} = await fixturePage(390,'light',source);
     try {
@@ -120,7 +122,7 @@ test('proposal confirmation, retry and repeated clicks use one logical operation
       await page.getByRole('button',{name:'Retry exact proposal'}).click();
       await dialog.getByRole('button',{name:'Retry proposal',exact:true}).click();
       await page.getByText('Existing proposal recovered.',{exact:true}).waitFor();
-      await page.locator('.fleet-inspected-road').waitFor();
+      await page.locator('.fleet-inspected-road,.fleet-road-line').first().waitFor();
       assert.equal(posts.length,2);
       assert.deepEqual(posts[1],posts[0]);
       assert.equal(posts[1].calculation.origin.latitude,51);

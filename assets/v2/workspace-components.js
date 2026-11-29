@@ -539,20 +539,22 @@
               html:root.TrackiumMapIcons(kind === 'Destination' ? 'flag' : 'map-pin')})}));
       }
     }
-    const revision = fleet?.road?.revision;
-    const geometry = fleet?.layers.calculated !== false && roadGeometry(revision);
+    const revision = fleet?.road?.displayRevision ?? fleet?.road?.revision;
+    const geometry = fleet?.layers.calculated !== false && routeGeometry(revision);
     if (geometry) {
-      const signature = revision.id + '/' + accent;
+      const active = revision.state === 'active';
+      const roadColor = active ? accent : '#ae83ff';
+      const signature = revision.id + '/' + revision.state + '/' + accent;
       place('road:' + fleet.selected, signature, () =>
-        L.polyline(geometry, {pane:'fleetRoad',color:accent, weight:5, opacity:.95, className:'fleet-road-line', interactive:false}));
+        L.polyline(geometry, {pane:'fleetRoad',color:roadColor, dashArray:active ? undefined : '4 8', weight:5, opacity:.95, className:'fleet-road-line', interactive:false}));
       for (const [index, stop] of revision.stops.entries()) {
         const title = index === 0 ? 'Road origin' : index === revision.stops.length - 1 ? 'Road destination' : 'Road waypoint ' + index;
         place('road-stop:' + index, signature, () => L.circleMarker([stop.latitude,stop.longitude],
-          {pane:'fleetRoad',className:'fleet-road-stop',radius:index === 0 || index === revision.stops.length - 1 ? 8 : 6,weight:3,color:accent,fillColor:land,fillOpacity:1}).bindPopup(title));
+          {pane:'fleetRoad',className:'fleet-road-stop',radius:index === 0 || index === revision.stops.length - 1 ? 8 : 6,weight:3,color:roadColor,fillColor:land,fillOpacity:1}).bindPopup(title));
       }
     }
     const inspected = fleet?.revisionDetail;
-    if (fleet?.layers.calculated !== false && ['proposed','approved'].includes(inspected?.state)) {
+    if (fleet?.layers.calculated !== false && inspected?.id !== revision?.id && ['proposed','approved'].includes(inspected?.state)) {
       const preview = routeGeometry(inspected);
       if (preview) place('inspected-revision', inspected.id + '/' + inspected.state, () =>
         L.polyline(preview, {pane:'fleetComparison', className:'fleet-inspected-road',
@@ -694,7 +696,6 @@
     connection,
     beforeRender,
     mountMap,
-    focusKyiv,
     focusShipment(id) {
       focusMap(mapLayers.has('road:' + id) ? 'road:' + id : 'shipment:' + id);
     },

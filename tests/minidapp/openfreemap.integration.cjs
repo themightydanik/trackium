@@ -144,7 +144,7 @@ test('real OpenFreeMap through the scoped Gateway page and worker policies',
         await page.keyboard.press('Escape');
         for (const width of [390,320]) {
           await page.setViewportSize({width,height:850});
-          await page.getByRole('button',{name:'Go to Kyiv — Zhytomyr'}).press('Enter');
+          await page.evaluate(() => window.reviewMap.setView([50.4504,30.5236],13,{animate:false}));
           await page.waitForFunction(() => window.reviewMap.getZoom() === 13);
           await ready();
           assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

@@ -299,7 +299,7 @@
       (draft.saved ? '<p role="status">Shipment saved as Draft.</p>' : '') +
       (active ? '<p>Active v' + esc(active.version) + ' stays in use until another revision is activated.</p>' : '') +
       '<form id="fleet-planner-form" novalidate><fieldset class="planner-fields"' + (draft.saveInput ? ' disabled' : '') + '>' +
-      (!draft.shipment ? '<label>Shipment name<input class="text-input" maxlength="120" id="planner-shipment-name" value="' +
+      (!draft.shipment ? '<details class="planner-setup" data-view-key="planner-setup" open><summary>Shipment setup</summary><label>Shipment name<input class="text-input" maxlength="120" id="planner-shipment-name" value="' +
         esc(draft.name) + '"></label><label>Device<select class="text-input" id="planner-device" aria-label="Device"><option value="">Select a device</option>' +
         devices.filter(d=>d.registry.enabled !== false).map(({registry})=>'<option value="' + esc(registry.id) + '"' +
           (draft.device === registry.id ? ' selected' : '') + '>' + esc(registry.label) + '</option>').join('') +
@@ -307,7 +307,7 @@
         Object.entries({temperature_min_c:'Minimum temperature (°C)',temperature_max_c:'Maximum temperature (°C)',
           tolerance_c:'Tolerance (°C)',max_deviation_m:'Deviation limit (m)'}).map(([key,label])=>
           '<label>' + label + '<input class="text-input" type="number" step="any" data-planner-condition="' + key +
-          '" value="' + esc(draft.conditions[key]) + '"></label>').join('') + '</details>' : '') +
+          '" value="' + esc(draft.conditions[key]) + '"></label>').join('') + '</details></details>' : '') +
       (draft.geocoding ? '<p>Search sends the entered address to <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a>. ' +
         'Address data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>.</p>' :
         '<p>Address search is unavailable. Name each stop and set its location on the map or with coordinates.</p>') + rows +
@@ -315,10 +315,12 @@
       '<label class="planner-profile">Vehicle profile<select class="text-input" id="planner-profile">' +
       '<option value="auto"' + (draft.profile === 'auto' ? ' selected' : '') + '>Passenger car</option>' +
       '<option value="truck"' + (draft.profile === 'truck' ? ' selected' : '') + '>Truck</option></select></label>' + truck +
-      '<div class="planner-actions"><button type="submit" class="button"' + (draft.pending ? ' disabled' : '') +
-      '>' + (draft.pending ? 'Calculating…' : 'Calculate route') + '</button>' +
-      '</div></fieldset><p role="status">' + esc(draft.error ||
-        (draft.pending ? 'Waiting for Gateway routing.' : draft.stale ? 'Stops changed. Calculate a new route.' : '')) + '</p></form>' +
+      '</fieldset><div class="planner-submit-bar"><p role="status">' + esc(draft.error ||
+        (draft.pending ? 'Waiting for Gateway routing.' : draft.stale ? 'Stops changed. Calculate a new route.' : '')) + '</p>' +
+        '<div class="planner-actions"><button type="submit" class="button' + (preview ? ' secondary' : '') + '"' +
+        (draft.pending || draft.saveInput ? ' disabled' : '') + '>' + (draft.pending ? 'Calculating…' : 'Calculate route') + '</button>' +
+        (preview ? (!draft.shipment ? button(draft.saving ? 'Saving…' : draft.saveInput ? 'Retry shipment save' : 'Save shipment',
+          'save',undefined,draft.saving) : proposal) : '') + '</div></div></form>' +
       (preview ? '<section aria-label="Calculated preview"><h3>Calculated preview</h3>' +
         '<strong>' + esc((route.distance_m/1000).toLocaleString(undefined,{maximumFractionDigits:1})) +
         ' km · ' + duration + ' estimated driving</strong> · ' +
@@ -327,8 +329,6 @@
         (preview.profile === 'truck' ? '<p class="fleet-warning">Truck restrictions may be incomplete. Verify legal clearance independently.</p>' : '') +
         (preview.warnings?.includes('COVERAGE_MAY_BE_INCOMPLETE') ? '<p class="fleet-warning">Road network coverage may be incomplete.</p>' : '') +
         button('Fit preview','fit') +
-        (!draft.shipment ? button(draft.saving ? 'Saving…' : draft.saveInput ? 'Retry shipment save' : 'Save shipment',
-          'save',undefined,draft.saving) : proposal) +
         (active ? '<p>Compare with Active v' + esc(active.version) + ' on the map. Violet is the preview.</p>' : '') +
         '<details><summary>Preview stops</summary><ol>' + draft.preview.stops.map((stop,index,stops) =>
           '<li>' + stopName(index,stops.length) + ' · ' + stop.latitude + ', ' + stop.longitude + '</li>').join('') +

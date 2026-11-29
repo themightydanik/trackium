@@ -191,13 +191,14 @@
         ]);
         const current = () => version === generation && serial === refreshSerial;
         const details = await readBatches(shipments.shipments, (s) => request('/v1/shipments/' + s.id), current);
-        if (route === 'map' && shipmentView === 'working' && revealedShipment &&
-            !details.some(item=>item.id === revealedShipment)) {
-          const pinned = await request('/v1/shipments/' + revealedShipment).catch(error => {
-            if (error.status === 404) return null;
+        const pinnedId = route === 'map' && (revealedShipment || fleetSelection());
+        if (pinnedId && !details.some(item=>item.id === pinnedId)) {
+          const pinned = await request('/v1/shipments/' + encodeURIComponent(pinnedId)).catch(error => {
+            if ([403,404].includes(error.status)) return null;
             throw error;
           });
-          if (pinned && !pinned.archived_at && ['draft','active','delivered'].includes(pinned.status)) details.unshift(pinned);
+          if (pinned && !pinned.archived_at) details.unshift(pinned);
+          else if (pinnedId === fleetSelection()) fleetSelection(null);
         }
         const deviceDetails = await readBatches(
           devices.devices, async (d) => ({
@@ -252,9 +253,21 @@
       }
       schedulePoll();
     }
+    function fleetSelection(id) {
+      const session = state.session;
+      if (!session?.id || !session.tenant_id) return null;
+      const key = 'trackium:fleet:' + session.tenant_id + ':' + session.id;
+      try {
+        if (id === undefined) return sessionStorage.getItem(key);
+        if (id) sessionStorage.setItem(key,id);
+        else sessionStorage.removeItem(key);
+      } catch { /* Storage may be disabled in a WebView. */ }
+      return null;
+    }
     return {
       state,
       request,
+      fleetSelection,
       watchRoadRoute(id, retry = false) {
         if (!id || !state.connected || !state.session?.customer || nativeWorkspace) {
           clearRoadRoute();
@@ -286,8 +299,15 @@
             } else {
               const revision = active.revision?.id && active.revision.id === previous.revision?.id ?
                 previous.revision : active.revision;
-              result = {id,history,revision,status:revision ? 'active' :
-                history.revisions.some(r => r.state === 'proposed' || r.state === 'approved') ? 'pending' : 'none'};
+              const pending = history.revisions.reduce((latest,row) =>
+                ['approved','proposed'].includes(row.state) && (!latest || row.version > latest.version) ? row : latest,null);
+              let displayRevision = revision;
+              if (!revision && pending?.id) {
+                const detail = await request(path + '/' + encodeURIComponent(pending.id),'GET',undefined,controller.signal)
+                  .catch(() => null);
+                if (detail?.generation === history.generation && detail.revision?.id === pending.id &&
+                    detail.revision.state === pending.state) displayRevision = detail.revision;
+              result ||= {id,history,revision,displayRevision,status:revision ? 'active' : pending ? 'pending' : 'none'};
             }
           } catch (_) {
             result = {id, status:'unavailable'};
