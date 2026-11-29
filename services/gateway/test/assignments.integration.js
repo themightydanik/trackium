@@ -155,6 +155,78 @@ test('field assignments confine browser principals and serialize revocation', as
     [teamGrant.body.id]);
   assert.equal((await call(teammate, field + '/' + teamGrant.body.id)).status, 404);
 
+  const newTeammateGrant = await call(owner, assignment(first.id), 'POST',
+    { ...forDriver, account_id: teammate.id });
+  assert.equal(newTeammateGrant.status, 201);
+  const scheduled = await call(owner, assignment(first.id), 'POST',
+    { ...forDriver, valid_from: '2099-01-01T00:00:00.000Z' });
+  assert.equal(scheduled.status, 201);
+  const status = await call(dispatcher, cargo(first.id) + '/transitions', 'POST', { status: 'cancelled' });
+  assert.equal(status.status, 200);
+  const detail = await call(owner, cargo(first.id));
+  const archivePath = cargo(first.id) + '/workspace/archive';
+  const restorePath = cargo(first.id) + '/workspace/restore';
+  const archive = { request_id: randomUUID(), expected_version: detail.body.workspace_version,
+    expected_sequence: String(detail.body.event_sequence) };
+  assert.equal((await call(dispatcher, archivePath, 'POST',
+    { ...archive, expected_version: archive.expected_version + 1 })).status, 409);
+  assert.equal((await call(teammate, field + '/' + newTeammateGrant.body.id)).status, 200);
+  assert.equal((await call(warehouse, field + '/' + task.body.id)).status, 200);
+  assert.deepEqual((await call(dispatcher, archivePath, 'POST', archive)).body, { replayed: false });
+  assert.equal((await call(owner, assignment(first.id), 'POST', forDriver)).status, 404);
+  const history = (await call(owner, assignment(first.id))).body.assignments;
+  assert.deepEqual(history.find(row => row.id === grant.body.id), revoked[0].body);
+  for (const original of [teamGrant, newTeammateGrant, task, scheduled]) {
+    const record = history.find(row => row.id === original.body.id);
+    assert.equal(record.revoked_by, dispatcher.id);
+    assert.ok(record.revoked_at);
+    assert.equal(record.created_by, original.body.created_by);
+    assert.equal(record.created_at, original.body.created_at);
+  }
+  const restore = { ...archive, request_id: randomUUID(), expected_version: archive.expected_version + 1 };
+  assert.deepEqual((await call(owner, restorePath, 'POST', restore)).body, { replayed: false });
+  const restored = (await call(owner, cargo(first.id))).body;
+  assert.equal(restored.status, 'cancelled');
+  assert.equal(restored.event_sequence, detail.body.event_sequence);
+  assert.equal(restored.archived_at, null);
+  assert.deepEqual((await call(owner, assignment(first.id))).body.assignments, history);
+  for (const [actor, id] of [[driver, grant.body.id], [warehouse, task.body.id],
+    [teammate, newTeammateGrant.body.id]]) {
+    assert.equal((await call(actor, field + '/' + id)).status, 404);
+    assert.ok(!(await call(actor, field)).body.assignments.some(row => row.shipment_id === first.id));
+  }
+  const reassigned = await call(owner, assignment(first.id), 'POST', forDriver);
+  assert.equal(reassigned.status, 201);
+  assert.notEqual(reassigned.body.id, grant.body.id);
+  assert.deepEqual((await call(dispatcher, archivePath, 'POST', archive)).body, { replayed: true });
+  assert.deepEqual((await call(owner, restorePath, 'POST', restore)).body, { replayed: true });
+  assert.equal((await call(driver, field + '/' + reassigned.body.id)).status, 200);
+  assert.equal((await call(warehouse, field + '/' + task.body.id)).status, 404);
+  const { rows: workspaceAudit } = await db.query(
+    'SELECT action,actor_account_id FROM cargo_shipment_workspace_audit WHERE tenant_id=$1 AND shipment_id=$2 ORDER BY occurred_at',
+    [a.tenant_id, first.id]);
+  assert.deepEqual(workspaceAudit, [
+    { action: 'archive', actor_account_id: dispatcher.id }, { action: 'restore', actor_account_id: owner.id }
+  ]);
+
+  // Reproduce a shipment archived by the earlier A7.1a build, with a grant
+  // still stored as unrevoked. Restore must also close that grant.
+  const { rows: [legacyArchive] } = await db.query(
+    `UPDATE cargo_shipments SET archived_at=now(), workspace_version=workspace_version+1
+     WHERE tenant_id=$1 AND id=$2 RETURNING workspace_version,event_sequence`,
+    [a.tenant_id, first.id]);
+  assert.equal((await call(driver, field + '/' + reassigned.body.id)).status, 404);
+  assert.deepEqual((await call(owner, restorePath, 'POST', {
+    request_id: randomUUID(), expected_version: legacyArchive.workspace_version,
+    expected_sequence: String(legacyArchive.event_sequence)
+  })).body, { replayed: false });
+  const legacyGrant = (await call(owner, assignment(first.id))).body.assignments
+    .find(row => row.id === reassigned.body.id);
+  assert.equal(legacyGrant.revoked_by, owner.id);
+  assert.ok(legacyGrant.revoked_at);
+  assert.equal((await call(driver, field + '/' + reassigned.body.id)).status, 404);
+  assert.equal((await call(driver, field + '/' + next.body.id)).status, 200);
+
   // Role changes are read from the server; restoring the old role cannot revive its grant.
   await db.query("UPDATE customer_members SET role='warehouse' WHERE account_id=$1", [driver.id]);
   assert.equal((await call(driver, field + '/' + next.body.id)).status, 404);
