@@ -1219,9 +1219,12 @@ test('Closed demo preserves its login through promotion and enrolls a tracker fr
   await row.getByRole('button',{name:'Device details'}).click();
   const dialog = page.locator('#detail-dialog');
   await dialog.getByRole('button',{name:'Read now'}).click();
-  await dialog.locator('.ux-lab-last-known').waitFor();
+  await dialog.locator('.lab-observation-state').getByText(/Recent packet/).waitFor();
+  assert.equal(await dialog.locator('.ux-lab-last-known').count(),0);
   await dialog.getByRole('button',{name:'Load period'}).click();
-  await dialog.locator('.ux-lab-history-point').waitFor();
+  await dialog.getByText('1 observations in the loaded UTC receipt period.').waitFor();
+  await dialog.getByText('Unverified position',{exact:true}).waitFor();
+  assert.equal(await dialog.locator('.ux-lab-history-point').count(),0);
   await dialog.getByRole('button',{name:'Export period JSON'}).click();
   await page.waitForFunction(() => window.androidExports.length === 2);
   const diagnosticsExport = await page.evaluate(() => window.androidExports[1]);
@@ -1266,7 +1269,8 @@ test('Closed demo preserves its login through promotion and enrolls a tracker fr
   assert.equal((await ingest(11,0)).processed,true);
   await transferredRow.getByRole('button',{name:'Device details'}).click();
   await dialog.getByRole('button',{name:'Read now'}).click();
-  await dialog.locator('.ux-lab-last-known').waitFor();
+  await dialog.locator('.lab-observation-state').getByText(/Recent packet/).waitFor();
+  assert.equal(await dialog.locator('.ux-lab-last-known').count(),0);
   await dialog.getByRole('button',{name:'Load period'}).click();
   await dialog.getByText('1 observations in the loaded UTC receipt period.').waitFor();
   const denied = await page.evaluate(async id => (await fetch('/v1/devices/' + id + '/events', {
