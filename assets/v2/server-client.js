@@ -307,7 +307,8 @@
                   .catch(() => null);
                 if (detail?.generation === history.generation && detail.revision?.id === pending.id &&
                     detail.revision.state === pending.state) displayRevision = detail.revision;
-              result ||= {id,history,revision,displayRevision,status:revision ? 'active' : pending ? 'pending' : 'none'};
+              }
+              result = {id,history,revision,displayRevision,status:revision ? 'active' : pending ? 'pending' : 'none'};
             }
           } catch (_) {
             result = {id, status:'unavailable'};
