@@ -155,7 +155,8 @@ test('operational commands preserve an independent append-only ledger', async t 
   assert.equal(handoff.body.projection.checkpoints[end].handoff,undefined);
   assert.equal((await review(manager,9,handoff,'accept')).status,409);
   assert.equal((await post(owner,decision('confirm_receipt',9,handoff))).status,409);
-  const receipt = await post(manager,decision('confirm_receipt',9,handoff));
+  const receiptCommand = decision('confirm_receipt',9,handoff);
+  const receipt = await post(manager,receiptCommand);
   assert.equal(receipt.body.outcome,'accepted');
   assert.equal(receipt.body.projection.checkpoints[end].handoff.report_id,handoff.body.event.id);
   const duplicate = await post(dispatcher,earlyDeparture);
@@ -184,8 +185,6 @@ test('operational commands preserve an independent append-only ledger', async t 
     [firstReport.body.event.id,'mutable']),/immutable/);
   await db.query('UPDATE customer_sessions SET expires_at=now() WHERE id=$1',[dispatcher.session]);
   assert.equal((await post(dispatcher,earlyDeparture)).status,401);
-  await db.query('DELETE FROM customer_members WHERE account_id=$1',[manager.id]);
-  assert.equal((await post(manager,decision('confirm_receipt',9,handoff))).status,404);
 
   const secondPath = path(second.id);
   await shipments.change(a.tenant_id,second.id,'active');
@@ -197,7 +196,49 @@ test('operational commands preserve an independent append-only ledger', async t 
   assert.ok([201,409].includes(race[1].status));
   assert.equal((await call(owner,secondPath)).body.version,race[1].status === 201 ? 1 : 0);
   assert.equal((await post(owner,command('issue',0),secondPath)).status,409);
+  const ledgerBeforeReplay = (await call(owner,endpoint)).body;
   await shipments.change(a.tenant_id,first.id,'cancelled');
+  const archivedState = (await call(owner,'/v1/shipments/'+first.id)).body;
+  const assertReplay = async (actor,input,original,at = endpoint) => {
+    const replay = await post(actor,input,at);
+    assert.equal(replay.status,200);
+    assert.deepEqual(replay.body,{...original.body,replayed:true});
+  };
+  await assertReplay(manager,receiptCommand,receipt);
+  assert.equal((await post(owner,receiptCommand)).status,409);
+  assert.equal((await post(manager,{...receiptCommand,reason:'handoff'})).status,409);
   assert.equal((await post(owner,command('issue',14))).status,409);
-  assert.equal((await call(owner,endpoint)).body.version,14);
+  assert.equal((await call(owner,'/v1/shipments/'+first.id+'/workspace/archive','POST',{
+    request_id:randomUUID(),expected_version:archivedState.workspace_version,
+    expected_sequence:String(archivedState.event_sequence)
+  })).status,200);
+  await assertReplay(manager,receiptCommand,receipt);
+  assert.equal((await post(owner,command('issue',14))).status,409);
+  await db.query("UPDATE customer_members SET role='dispatcher' WHERE account_id=$1",[manager.id]);
+  assert.equal((await post(manager,receiptCommand)).status,403);
+  await db.query("UPDATE customer_members SET role='admin' WHERE account_id=$1",[manager.id]);
+  assert.equal((await post(manager,receiptCommand)).status,409);
+  await db.query('DELETE FROM customer_members WHERE account_id=$1',[manager.id]);
+  assert.equal((await post(manager,receiptCommand)).status,404);
+  assert.equal((await post(dispatcher,earlyDeparture)).status,401);
+  assert.deepEqual((await call(owner,endpoint)).body,ledgerBeforeReplay);
+
+  const finished = await create(a.tenant_id);
+  const finishedPath = path(finished.id);
+  await shipments.change(a.tenant_id,finished.id,'active');
+  const issue = command('issue',0);
+  const original = await post(owner,issue,finishedPath);
+  assert.equal(original.status,201);
+  // Satisfy Cargo's existing delivery prerequisite independently of the report.
+  await db.query('UPDATE cargo_checkpoints SET visited_at=now() WHERE tenant_id=$1 AND shipment_id=$2',
+    [a.tenant_id,finished.id]);
+  for (const status of ['delivered','completed']) {
+    await shipments.change(a.tenant_id,finished.id,status);
+    await assertReplay(owner,issue,original,finishedPath);
+    assert.equal((await post(owner,command('issue',1),finishedPath)).status,409);
+    const ledger = (await call(owner,finishedPath)).body;
+    assert.equal(ledger.version,1);
+    assert.deepEqual(ledger.events,[original.body.event]);
+    assert.deepEqual(ledger.projection,original.body.projection);
+  }
 });

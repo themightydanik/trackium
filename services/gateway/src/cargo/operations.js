@@ -84,9 +84,6 @@ export function createShipmentOperations(pool) {
     submit(identity, shipmentId, command) {
       return scoped(identity,shipmentId,async (db,keys,member,shipment,head) => {
         if (decisionKinds.includes(command.kind)) authorizeOperationalDecision(identity);
-        if (shipment.status !== 'active' || shipment.archived_at)
-          throw conflict('Operational commands require an active shipment');
-
         const digest = hash(canonicalize(command));
         const { rows: [receipt] } = await db.query(
           `SELECT ${eventFields},request_digest,projection FROM cargo_operational_events WHERE tenant_id=$1 AND request_id=$2`,
@@ -94,10 +91,13 @@ export function createShipmentOperations(pool) {
         if (receipt) {
           const {request_digest,projection,...event} = receipt;
           if (event.shipment_id !== shipmentId || event.actor_account_id !== identity.account_id ||
-              event.actor_membership_epoch !== member.assignment_epoch || request_digest !== digest)
+              event.actor_membership_epoch !== member.assignment_epoch || event.actor_role !== identity.role ||
+              request_digest !== digest)
             throw conflict('Operational request ID was already used');
           return { event, version:event.version, outcome:event.outcome, projection, replayed:true };
         }
+        if (shipment.status !== 'active' || shipment.archived_at)
+          throw conflict('Operational commands require an active shipment');
         if (command.version !== head.version) throw conflict('Operational version changed. Refresh before retrying');
 
         const { rows: [{received}] } = await db.query('SELECT clock_timestamp() AS received');
