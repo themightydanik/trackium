@@ -162,8 +162,8 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
     await confirm(owner.page,'Approve revision');
     await owner.page.getByText(/Another operator changed/).waitFor();
     await owner.page.getByText('v2 · Proposed',{exact:true}).first().waitFor();
-    const history = owner.page.getByText('Route history',{exact:true});
-    if (!await history.evaluate(summary=>summary.parentElement.open)) await history.click();
+    const historyDisclosure = owner.page.getByText('Route history',{exact:true});
+    if (!await historyDisclosure.evaluate(summary=>summary.parentElement.open)) await historyDisclosure.click();
     await owner.page.getByRole('button',{name:'Approve v1',exact:true}).click();
     await confirm(owner.page,'Approve revision');
     await owner.page.getByRole('button',{name:'Activate v1',exact:true}).waitFor();
@@ -204,7 +204,7 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
     assert.equal(old.payload.revision.calculation.route.distance_m,2830);
     assert.equal((await owner.call(routes + '/' + second.id)).payload.revision.audit.at(-1).state,'active');
 
-    if (!await history.evaluate(summary=>summary.parentElement.open)) await history.click();
+    if (!await historyDisclosure.evaluate(summary=>summary.parentElement.open)) await historyDisclosure.click();
     await owner.page.getByLabel('Base revision').selectOption(first.id);
     await owner.page.getByLabel('Target revision').selectOption(second.id);
     await owner.page.getByRole('button',{name:'Compare revisions'}).click();
