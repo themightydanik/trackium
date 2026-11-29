@@ -163,9 +163,11 @@
       try {
         const result = await request(path(view),'POST',view.pending,view.controller.signal);
         if (!alive(view)) return;
+        if (!result?.event?.id || !Object.hasOwn(outcomes,result.outcome))
+          throw new Error('Invalid operational receipt');
         view.pending = null;
         view.message = result.outcome === 'pending_review' ? 'Report submitted. Pending review.' :
-          'Operation ' + (outcomes[result.outcome] || result.outcome).toLowerCase() + '.';
+          'Operation ' + outcomes[result.outcome].toLowerCase() + '.';
         refresh = true;
       } catch (error) {
         if (!alive(view)) return;
