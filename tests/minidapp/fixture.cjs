@@ -83,6 +83,7 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
       data = {
         ...(source.customer ? {customer:true, role:source.role || 'owner', company_name:'Northline · browser fixture'} : {}),
         ...(source.sessionId && {id:source.sessionId}),
+        ...(source.accountId && {account_id:source.accountId}),
         tenant_id: source.tenant ?? 'synthetic-browser-fixture',
         audience: 'test-only',
         expires_at: '2099-01-01T00:00:00Z',
@@ -92,6 +93,13 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
         csrf: 'test-only',
         simulation_enabled: false
       };
+    else if (/^\/v1\/shipments\/[^/]+\/operations$/.test(p)) {
+      const response = source.operations ? await source.operations(p,route.request().method(),route.request().postDataJSON(),
+        new URL(route.request().url()).searchParams) : {status:404,body:{error:'not found'}};
+      if (response.abort) await route.abort('failed');
+      else await route.fulfill({status:response.status || 200,json:response.body});
+      return;
+    }
     else if (p === '/v1/geocoding') {
       const response = route.request().method() === 'GET' ? {body:{enabled:Boolean(source.geocode)}} :
         await source.geocode(route.request().postDataJSON());

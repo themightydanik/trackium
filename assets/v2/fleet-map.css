@@ -329,3 +329,20 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
   cursor: pointer;
 }
 .shipment-status:disabled { cursor: wait; }
+
+.fleet-operations { padding-block: .8rem; border-block-start: 1px solid var(--border); min-width: 0; }
+.fleet-operations h3 { margin-block: 0 .35rem; }
+.fleet-operations p { margin-block: .35rem; }
+.fleet-operations-states, .fleet-operation-actions { display: flex; flex-wrap: wrap; gap: .4rem .6rem; }
+.fleet-operations-states { font-size: .84rem; }
+.fleet-operation-actions { margin-block: .45rem; }
+.fleet-operation-progress, .fleet-operation-history { padding: 0; list-style: none; }
+.fleet-operation-progress li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .65rem; }
+.fleet-operation-history li { padding: .6rem 0; border-block-start: 1px solid var(--border); }
+.fleet-operation-history li, .fleet-operation-progress li { overflow-wrap: anywhere; }
+.fleet-operation-actor { font-variant-numeric: tabular-nums; }
+#fleet-operation-form { display: grid; gap: .75rem; }
+#fleet-operation-form label { display: grid; gap: .25rem; min-width: 0; }
+#fleet-operation-form .text-input { width: 100%; min-width: 0; }
+.fleet-operation-actions .button { padding-inline: .55rem; font-size: .82rem; }
+.fleet-operation-history summary { cursor: pointer; font-size: .82rem; margin-block: .15rem; }
