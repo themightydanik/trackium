@@ -132,7 +132,7 @@ test('Fleet Map opens an empty workspace at Kyiv and keeps camera ownership with
       const {page,context} = await fixturePage(width,'light',source);
       try {
         const host = page.locator('#workspace-map');
-        const button = page.getByRole('button',{name:'Go to Kyiv — Zhytomyr'});
+        const kyivButton = page.getByRole('button',{name:'Go to Kyiv — Zhytomyr'});
         const camera = () => page.evaluate(() => {
           const map = window.reviewMap;
           const point = map.getCenter();
@@ -169,17 +169,15 @@ test('Fleet Map opens an empty workspace at Kyiv and keeps camera ownership with
           assert.deepEqual(await camera(),panned);
           await page.locator('a[href="#dashboard"]').first().click();
           await page.waitForFunction(() => location.hash === '#dashboard');
-          await button.waitFor({state:'detached'});
+          await page.locator('#fleet-v3').waitFor({state:'detached'});
           await host.waitFor();
           await page.locator('a[href="#map"]').first().click();
-          await button.waitFor();
+          await page.locator('#fleet-v3').waitFor();
           assert.deepEqual(await camera(),panned);
         }
         await page.evaluate(() => { window.originalMap = window.reviewMap; });
         await page.getByText('Geographic overview',{exact:true}).click();
-        await button.focus();
-        await page.keyboard.press('Enter');
-        await kyiv();
+        assert.equal(await kyivButton.count(),0);
         assert.equal(await host.locator('.maplibregl-canvas').count(),0);
         await page.getByText('Vector roads',{exact:true}).click();
         await page.emulateMedia({colorScheme:'dark'});
@@ -187,8 +185,7 @@ test('Fleet Map opens an empty workspace at Kyiv and keeps camera ownership with
           document.querySelector('#workspace-map')?.dataset.vectorState));
         await shot('kyiv-dark-'+width);
         await page.getByRole('button',{name:'Full screen',exact:true}).click();
-        await button.click();
-        await kyiv();
+        assert.equal(await kyivButton.count(),0);
         assert.ok(await page.evaluate(() => window.originalMap === window.reviewMap));
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         await shot('kyiv-fullscreen-'+width);
@@ -232,7 +229,7 @@ test('OpenFreeMap falls back on an HTTP outage and retries online only once', as
       await page.evaluate(()=>dispatchEvent(new Event('online')));
       assert.equal(await map.getAttribute('data-open-map-state'),'hidden');
       assert.equal(ctx.styleRequests,2);
-      await page.getByRole('button',{name:'Go to Kyiv — Zhytomyr'}).press('Enter');
+      assert.equal(await page.getByRole('button',{name:'Go to Kyiv — Zhytomyr'}).count(),0);
       assert.equal(await map.locator('.maplibregl-canvas').count(),0);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
     } finally {await context.close();}

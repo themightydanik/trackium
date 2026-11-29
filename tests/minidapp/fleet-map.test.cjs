@@ -127,7 +127,7 @@ test('Fleet Map renders a bounded manifest, B3 legs, independent layers and stab
         const renderMs = await page.evaluate(start => performance.now()-start,renderStart);
         if (process.env.TRACKIUM_FLEET_SCREENSHOTS) console.log(JSON.stringify({width,theme,shipments:25,markers:79,select_ms:Math.round(renderMs)}));
         if (width === 1440) {
-          await page.getByRole('button',{name:'Go to Kyiv — Zhytomyr'}).click();
+          assert.equal(await page.getByRole('button',{name:'Go to Kyiv — Zhytomyr'}).count(),0);
           assert.equal(await row.getAttribute('aria-pressed'),'true');
           assert.equal(await page.locator('#workspace-map .fleet-road-line').count(),1);
         }
@@ -209,6 +209,9 @@ test('Fleet Map distinguishes missing, pending, unavailable and malformed geomet
         await page.locator('.leaflet-popup').getByRole('button',{name:'Select shipment'}).click();
         await page.getByText(message,{exact:true}).waitFor();
         assert.equal(await page.locator('.fleet-road-line').count(),0);
+        if (source.roadError && process.env.TRACKIUM_A6_SCREENSHOTS)
+          await page.screenshot({path:join(process.env.TRACKIUM_A6_SCREENSHOTS,'route-error.png'),fullPage:true});
+
         if (source.roadError) {
           source.roadError = null;
           source.road = revision;
@@ -298,6 +301,7 @@ test('Fleet Map V3 panels and full screen keep one canvas and preserve selection
         await openFleetExplorer(page);
         await row.press('Enter');
         await page.locator('.fleet-road-line').waitFor();
+        await page.getByText('Shipment events',{exact:true}).click();
         await page.getByRole('heading',{name:'Recent shipment events'}).waitFor();
         assert.ok(await map.locator('.fleet-pin svg').count());
         assert.ok(await map.locator('.fleet-checkpoint-icon svg').count());
@@ -340,6 +344,64 @@ test('Fleet Map V3 panels and full screen keep one canvas and preserve selection
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.equal(source.requests.some(path => path.includes('/routes/calculate')),false);
         assert.deepEqual(source.errors || [],[]);
+      } finally { await context.close(); }
+    }
+  } finally { await stop(); }
+});
+
+test('reload restores only the authorized selected shipment and its stored road geometry', async () => {
+  await start();
+  try {
+    for (const [width,theme,state] of [[1440,'light','active'],[1280,'dark','approved'],[1024,'light','proposed'],
+        [390,'dark','active'],[320,'light','approved']]) {
+      const saved = {...revision,state};
+      const source = {customer:true,sessionId:'a6-session',fleet:[fleet[0]],
+        lifecycle(path) {
+          const active = state==='active' ? saved : null;
+          const head = {generation:5,active_revision_id:active?.id ?? null};
+          return {body:path.endsWith('/active') ? {...head,revision:active} :
+            path.endsWith('/road-routes') ? {...head,revisions:[saved]} : {...head,revision:saved}};
+        }};
+      const {page,context} = await fixturePage(width,theme,source);
+      try {
+        await openFleetExplorer(page);
+        await page.locator('.fleet-manifest-list button').first().click();
+        const road = page.locator('.fleet-road-line');
+        await road.waitFor({state:'attached'});
+        if (width === 1280) {
+          source.pinnedShipment = fleet[0];
+          source.fleet = [];
+        }
+        await page.reload();
+        await road.waitFor({state:'attached'});
+        const stateName = state[0].toUpperCase()+state.slice(1);
+        await page.getByText(stateName+' · v2',{exact:true}).first().waitFor();
+        assert.equal((await road.getAttribute('d')).split('M').length-1,2);
+        assert.equal(await page.getByRole('button',{name:'Go to Kyiv — Zhytomyr'}).count(),0);
+        await page.evaluate(() => scrollTo(0,0));
+        assert.ok(await page.evaluate(() => {
+          const map = document.querySelector('#workspace-map');
+          const follow = selector => map.compareDocumentPosition(document.querySelector(selector)) & Node.DOCUMENT_POSITION_FOLLOWING;
+          const bounds = map.getBoundingClientRect();
+          return follow('#map-selection') && follow('[data-fleet-layer]') &&
+            Math.min(innerHeight,bounds.bottom)-Math.max(0,bounds.top) >= 180;
+        }));
+        if (process.env.TRACKIUM_A6_SCREENSHOTS) {
+          await page.getByRole('button',{name:'Fit shipment'}).click();
+          await page.screenshot({path:join(process.env.TRACKIUM_A6_SCREENSHOTS,'restored-'+width+'-'+theme+'.png'),fullPage:true});
+          await page.getByRole('button',{name:'Shipment details',exact:true}).last().click();
+          await page.locator('#detail-dialog').waitFor();
+          if (width===1440) await page.screenshot({path:join(process.env.TRACKIUM_A6_SCREENSHOTS,'shipment-details.png')});
+          await page.keyboard.press('Escape');
+        }
+        await page.evaluate(()=>{document.documentElement.style.fontSize='200%';});
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        if (width===1440) {
+          source.sessionId = 'a6-different-session';
+          await page.reload();
+          await page.locator('#workspace-map').waitFor();
+          assert.equal(await road.count(),0);
+        }
       } finally { await context.close(); }
     }
   } finally { await stop(); }

@@ -82,6 +82,7 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
     if (p === '/v1/session')
       data = {
         ...(source.customer ? {customer:true, role:source.role || 'owner', company_name:'Northline · browser fixture'} : {}),
+        ...(source.sessionId && {id:source.sessionId}),
         tenant_id: source.tenant ?? 'synthetic-browser-fixture',
         audience: 'test-only',
         expires_at: '2099-01-01T00:00:00Z',
@@ -152,6 +153,7 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
       };
     else if (p.includes('/shipments/55555555-5555-4555-8555-555555555555/'))
       data = p.endsWith('/proofs') ? { proofs: [], engine_mode: 'test' } : { events: [] };
+    else if (source.pinnedShipment && p === '/v1/shipments/' + source.pinnedShipment.id) data = source.pinnedShipment;
     else if (p === `/v1/shipments/${id}`) data = {
       ...fixture.shipment,
       ...(source.shipmentName ? { name: source.shipmentName } : {}),
