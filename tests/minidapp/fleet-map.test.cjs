@@ -106,7 +106,7 @@ test('Fleet Map renders a bounded manifest, B3 legs, independent layers and stab
         const fleetMap = page.locator('#workspace-map');
         assert.equal(await fleetMap.locator('.leaflet-fleetOverview-pane .ux-route-stop').count(),75);
         await openFleetExplorer(page);
-        const filter = page.getByRole('combobox',{name:'Shipment status'});
+        const filter = page.getByRole('combobox',{name:'Shipment status',exact:true});
         await filter.selectOption('draft');
         assert.equal(await page.locator('.fleet-manifest-list button').count(),12);
         await filter.selectOption('all');

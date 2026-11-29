@@ -34,10 +34,7 @@ test('Lite layers use same-origin road imagery and preserve the viewport on poll
             path: resolve(process.env.TRACKIUM_ROAD_SCREENSHOTS, 'berlin-' + width + '.png')
           });
         }
-        await page.getByText('Geographic overview', { exact: true }).click();
-        assert.equal(await tile.count(), 0);
-        await page.getByText('Roads', { exact: true }).click();
-        await tile.waitFor();
+        assert.equal(await page.getByText('Geographic overview', { exact: true }).count(), 0);
       } finally {
         await context.close();
       }
