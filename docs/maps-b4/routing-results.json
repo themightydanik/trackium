@@ -1,0 +1,98 @@
+{
+  "graph_id": "999ccffd5fb2a2728cefe2e21ec2a5934b0b9f2b88ed02dc53990e727ac3a892",
+  "engine": "3.6.3",
+  "routes": [
+    {
+      "from": "Kyiv",
+      "to": "Zhytomyr",
+      "profile": "auto",
+      "distance_km": 140.329,
+      "duration_s": 5567.591
+    },
+    {
+      "from": "Kyiv",
+      "to": "Zhytomyr",
+      "profile": "truck",
+      "distance_km": 162.411,
+      "duration_s": 7045.2
+    },
+    {
+      "from": "Zhytomyr",
+      "to": "Kyiv",
+      "profile": "auto",
+      "distance_km": 141.201,
+      "duration_s": 5652.789
+    },
+    {
+      "from": "Zhytomyr",
+      "to": "Kyiv",
+      "profile": "truck",
+      "distance_km": 158.136,
+      "duration_s": 6795.435
+    },
+    {
+      "from": "Kyiv",
+      "to": "Bila Tserkva E95 access",
+      "profile": "auto",
+      "distance_km": 85.341,
+      "duration_s": 4416.999
+    },
+    {
+      "from": "Kyiv",
+      "to": "Bila Tserkva E95 access",
+      "profile": "truck",
+      "distance_km": 89.01,
+      "duration_s": 4730.643
+    },
+    {
+      "from": "Kyiv",
+      "to": "Brovary",
+      "profile": "auto",
+      "distance_km": 24.648,
+      "duration_s": 1587.177
+    },
+    {
+      "from": "Kyiv",
+      "to": "Brovary",
+      "profile": "truck",
+      "distance_km": 43.839,
+      "duration_s": 2937.57
+    },
+    {
+      "from": "Zhytomyr",
+      "to": "Berdychiv",
+      "profile": "auto",
+      "distance_km": 44.339,
+      "duration_s": 2331.079
+    },
+    {
+      "from": "Zhytomyr",
+      "to": "Berdychiv",
+      "profile": "truck",
+      "distance_km": 74.041,
+      "duration_s": 3849.792
+    },
+    {
+      "from": "Korostyshiv",
+      "to": "Brusyliv corridor east",
+      "profile": "auto",
+      "distance_km": 51.967,
+      "duration_s": 1990.136
+    },
+    {
+      "from": "Korostyshiv",
+      "to": "Brusyliv corridor east",
+      "profile": "truck",
+      "distance_km": 51.967,
+      "duration_s": 1990.136
+    }
+  ],
+  "outside": {
+    "http": 400,
+    "error_code": 171
+  },
+  "truck_center_check": {
+    "http": 400,
+    "error_code": 442
+  }
+}

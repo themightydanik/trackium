@@ -21,7 +21,7 @@ The existing enrollment procedure verifies company authorization and reserves ap
 
 ## Physical observation boundary
 
-Fleet Map and the position-history graphic in the restricted physical pilot suppress unverified and synthetic positions. Existing diagnostics and chronology retain provenance. The map reports that there are no verified physical GPS observations. Neither a fix bit nor successful decoding establishes geographic validity. No decoder, acknowledgment, custody or ingest change is needed for this gate.
+Fleet Map, Device Lab and the position-history graphic in the restricted physical pilot suppress unverified and synthetic positions. Existing diagnostics and chronology retain provenance. The map reports that there are no verified physical GPS observations. Neither a fix bit nor successful decoding establishes geographic validity. No decoder, acknowledgment, custody or ingest change is needed for this gate.
 
 The operator's six private frames were checked against their exported SHA-256 values and replayed with the current decoder. Six hashes matched and all six frames decoded as 0x0200. The protocol PDF documents the DWORD fields, 10^6 scale and hemisphere bits. The manufacturer already reproduced the anomalous values using its decoder and reported a possible Galileo-related issue under investigation with Quectel. There is no verified firmware correction in the materials received. A field acceptance requires a matching firmware-specific official decode, a UTC-labeled independent location reference and new retained raw measurements for stationary, moving and delayed-report cases. Keep all source frames and exact field locations in the private operator record. [Protocol review](AOVX_SERVER_ACK.md) · [Physical acceptance procedure](AOVX_GL110_FIELD_ACCEPTANCE.md)
 
@@ -47,9 +47,30 @@ python routing/valhalla/probe-b4.py http://127.0.0.1:55476 "$B4_GRAPH/release.js
 
 Run the container and the probe in separate terminals. Build outside Oracle using the pinned 3.6.3 image. Preserve the manifest and tile digest, config and exact graph ID. Keep the graph off Git. Routing uses static OSM speeds and mapped restrictions. ETA has no live traffic data.
 
+## Measured release and acceptance
+
+| Metric | Local observation |
+|---|---|
+| Pinned Ukraine input / processed regional input | 885,655,410 / 30,199,102 bytes |
+| Extraction | 83.25 s wall, 202.62 s user CPU, 28.20 s system CPU |
+| Temporary working data | Cropped PBF observed at 102 MiB. Graph working directory observed at 566 MiB during build. End-to-end peak disk was not sampled. |
+| Valhalla compile | 33.86 s wall, 62.55 s user CPU, 18.42 s system CPU, 1,633,324 KiB peak builder RSS |
+| Final graph | 200 tiles, 152,817,776 tile bytes |
+| Runtime sample after probe | Engine high-water RSS 464,324 KiB and attestor 22,384 KiB. Local one-CPU sequential test, not sustained ARM64 load. |
+| Gzip artifact | 56,497,105 bytes, SHA-256 `8805fda528ed1ac46a8920db9f0cd17e101ddf0315451683dc58159c9c5ef71c` |
+
+Release `999ccffd5fb2a2728cefe2e21ec2a5934b0b9f2b88ed02dc53990e727ac3a892` passed the local attestation and 12 route requests over six pairs using auto and truck. The Korostyshiv–Brusyliv corridor probe starts in UA-18 and ends in UA-32, verified against the input polygons. Kyiv–Lviv failed with Valhalla 171. The Bila Tserkva city-center truck probe failed with 442. Both profiles succeeded on the E95 access point. The cause of the center rejection was not independently established and the demo should use the reviewed access point.
+
+- [Immutable release manifest](maps-b4/release.json) · [Route distances, durations and coverage checks](maps-b4/routing-results.json)
+- [Desktop Light regional route](maps-b4/regional-route-1440-light.webp) · [Desktop Dark regional route](maps-b4/regional-route-1440-dark.webp) · [Mobile 390 route](maps-b4/regional-route-390-dark.webp) · [Mobile 320 route](maps-b4/regional-route-320-light.webp)
+- [Device management Desktop Light](maps-b4/devices-1440-light.webp) · [Desktop Dark](maps-b4/devices-1440-dark.webp) · [Mobile 390](maps-b4/devices-390-dark.webp) · [Mobile 320](maps-b4/devices-320-light.webp)
+- [TEST_ONLY verification Desktop Light](maps-b4/proof-1440-light.webp) · [Desktop Dark](maps-b4/proof-1440-dark.webp) · [Mobile 390](maps-b4/proof-390-dark.webp) · [Mobile 320](maps-b4/proof-320-light.webp)
+
+The Chromium route overlay uses the real attested local geometry in an isolated Workspace fixture. Device and proof screens use test state. The route source is © OpenStreetMap contributors under ODbL, distributed by Geofabrik. Retain attribution and the published input recipe with the graph. [OSM attribution and license](https://www.openstreetmap.org/copyright)
+
 ## Production preflight, cutover and rollback
 
-No production changes are part of this PR. Actual Oracle free disk, available memory and Railway deploy configuration were not remeasured. Privately confirm the production deploy SHA, flag names and approved dedicated Geoapify terms without printing values. Check the verified Oracle container, mounts and host pressure with `docker inspect --format '{{json .Mounts}}' CONTAINER`, `df -h`, `free -h`, and `docker stats --no-stream`. Keep the current graph directory and verify its digest and a known route before opening a cutover window. Reserve enough disk for both immutable graph copies and the staged archive. Verify one target ARM64 rehearsal, including routing latency and memory headroom under the 1 OCPU / 6 GB host limit.
+No production changes are part of this PR. Public Production checks on 29 November returned HTTP 200 for `/readyz`, `/readyz/routing` and `/app/`. Actual Oracle free disk, available memory, secret settings and Railway deploy SHA were not verified. Privately confirm the production deploy SHA, flag names and approved dedicated Geoapify terms without printing values. Check the verified Oracle container, mounts and host pressure with `docker inspect --format '{{json .Mounts}}' CONTAINER`, `df -h`, `free -h`, and `docker stats --no-stream`. Keep the current graph directory and verify its digest and a known route before opening a cutover window. Reserve enough disk for both immutable graph copies and the staged archive. Verify one target ARM64 rehearsal, including routing latency and memory headroom under the 1 OCPU / 6 GB host limit.
 
 1. Stage the new graph in a sibling path on the existing Oracle host only after approval. Install the existing `attested-service.py` and `image.env` under its `ops/` directory and use its read-only manifest validation. Compare release ID and tile digest with the reviewed artifact before deployment.
 2. In the existing Oracle bridge directory and Compose project, point `ORACLE_GRAPH_DIR` at the staged graph and retain the current PKI directory and bind address. Run `docker compose config --quiet` with the reviewed environment. After approval, run `docker compose -p trackium-oracle-routing up -d --no-deps --force-recreate valhalla`. Do not run two route engines on the VM.

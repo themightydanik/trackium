@@ -123,7 +123,7 @@
 
   function drawDeviceLabMap(lab, fit = false) {
     const L = window.L;
-    if (!L || !window.TrackiumWorldMap || !labIsCurrent(lab)) return;
+    if (!L || !window.TrackiumWorldMap || !labIsCurrent(lab) || server.state.session?.pilot) return;
     const points = (lab.range?.observations ?? []).filter(row => row.position);
     if (!lab.map && !points.length && !lab.latest) return;
     if (!lab.map) {

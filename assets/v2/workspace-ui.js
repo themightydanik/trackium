@@ -1029,7 +1029,7 @@
         ['Parser version', observation?.parser_version], ['Linked observation packet reference', observation?.packet_ref]
       ]) + '</details>';
   }
-  function physicalDeviceLab(id) {
+  function physicalDeviceLab(id, suppressUnverifiedMap) {
     const now = new Date(Math.ceil(Date.now() / 60000) * 60000);
     const yesterday = new Date(now - 86400000);
     return '<div data-device-lab>' + panel('Physical Device Lab',
@@ -1042,9 +1042,11 @@
       action('Stop monitoring', 'stop-device-diagnostics', id) +
       '</div><p data-device-diagnostics-state role="status">Monitoring is off.</p>' +
       '<div data-device-diagnostics></div>' +
-      '<div class="ops-lab-history"><h3>Position history</h3><p>Coarse geographic basemap. Points are discrete unverified fixes.</p>' +
-      '<div class="ux-geo" data-device-lab-map role="region" aria-label="Physical device positions" hidden></div>' +
-      action('Fit recorded positions', 'fit-device-lab-map', id) +
+      '<div class="ops-lab-history"><h3>Position history</h3>' +
+      (suppressUnverifiedMap ? '<p>No verified physical GPS observations yet</p>' :
+        '<p>Coarse geographic basemap. Points are discrete unverified fixes.</p>' +
+        '<div class="ux-geo" data-device-lab-map role="region" aria-label="Physical device positions" hidden></div>' +
+        action('Fit recorded positions', 'fit-device-lab-map', id)) +
       '<div class="form-actions"><label>From (UTC)<input class="text-input" type="datetime-local" name="lab-from" value="' +
       yesterday.toISOString().slice(0, 16) + '"></label>' +
       '<label>To (UTC)<input class="text-input" type="datetime-local" name="lab-to" value="' +
@@ -1193,7 +1195,7 @@
           ? empty('No decoded telemetry yet', 'Check Gateway packet receipt in Physical Device Lab.', 'devices')
           : '') +
         (d.registry.identity_kind === 'physical' && !data.nativeWorkspace
-          ? physicalDeviceLab(d.registry.id)
+          ? physicalDeviceLab(d.registry.id, d.suppressUnverifiedMap)
           : '') +
         deviceHistory(d, history ?? { page: d.history });
     } else {
