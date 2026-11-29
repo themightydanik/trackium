@@ -149,3 +149,25 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
   }
   .fleet-v3 #fleet-inspector-body { max-block-size: 42dvh; }
 }
+
+.fleet-v3 #fleet-inspector-body > :is(.fleet-planner,.fleet-lifecycle) { padding: 0; }
+.fleet-v3 .planner-fields { display: grid; gap: 10px; min-inline-size: 0; padding: 0; border: 0; }
+.fleet-v3 .planner-stop { min-inline-size: 0; padding: 10px; }
+.fleet-v3 .planner-coordinates { grid-template-columns: repeat(auto-fit,minmax(min(100%, 7rem),1fr)); }
+.fleet-v3 .planner-point-status { color: var(--tc-text-secondary); margin: 4px 0; }
+.fleet-history { margin-block-start: 12px; }
+.fleet-history > summary { cursor: pointer; min-height: 44px; align-content: center; }
+.fleet-next-route { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block: 8px; }
+.planner-map-marker {
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--tc-accent);
+  border-radius: 50%;
+  background: var(--tc-surface-raised);
+  color: var(--tc-text-primary);
+  font-weight: 750;
+  box-shadow: 0 1px 5px #0007;
+}
+@media (min-width: 1001px) {
+  .fleet-v3:has(.fleet-planner) #fleet-inspector-body { max-block-size: 70dvh; overflow: auto; }
+}

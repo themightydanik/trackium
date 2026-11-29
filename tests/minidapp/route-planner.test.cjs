@@ -37,9 +37,18 @@ const select = async (page,index=0) => {
   await openFleetExplorer(page);
   await page.locator('.fleet-manifest-list button').nth(index).click();
 };
+const coordinates = async page => {
+  await page.locator('.planner-stop details').evaluateAll(items => items.forEach(item=>{ item.open = true; }));
+};
+const blankRoute = async page => {
+  await page.getByText('Route editing options',{exact:true}).click();
+  await page.getByRole('button',{name:'Start blank route'}).click();
+  await coordinates(page);
+};
 const open = async page => {
   await select(page);
-  await page.getByRole('button',{name:'Plan from checkpoints'}).click();
+  await page.getByRole('button',{name:'Edit route'}).click();
+  await coordinates(page);
 };
 test('dispatcher previews multi-leg road plans without changing the fleet at four viewports',async () => {
   await start();
@@ -62,6 +71,7 @@ test('dispatcher previews multi-leg road plans without changing the fleet at fou
         await origin.fill('51.12');
         await page.getByRole('textbox',{name:'Destination longitude'}).fill('30.6');
         await page.getByRole('button',{name:'Add waypoint'}).click();
+        await coordinates(page);
         const second = page.getByRole('group',{name:'Waypoint 2'});
         await second.getByRole('textbox',{name:'Waypoint 2 latitude'}).fill('50.88');
         await second.getByRole('textbox',{name:'Waypoint 2 longitude'}).fill('26');
@@ -116,7 +126,8 @@ test('dispatcher previews multi-leg road plans without changing the fleet at fou
         assert.equal(calls.length,1);
         if (width === 1440) {
           page.once('dialog',dialog => dialog.accept());
-          await page.getByRole('button',{name:'Reset draft'}).click();
+          await page.getByRole('button',{name:'Return to fleet view'}).click();
+          await blankRoute(page);
           assert.equal(await page.getByRole('textbox',{name:'Origin latitude'}).inputValue(),'');
           await page.getByRole('group',{name:'Origin'}).getByRole('button',{name:'Pick on map'}).click();
           await map.press('Enter');
@@ -162,7 +173,7 @@ test('draft identity discards late calculations and protects selection, role and
       assert.equal(await page.locator('#fleet-planner-form').count(),0);
       while (requests.length < 3) await new Promise(resolve => setTimeout(resolve,20));
       requests[2].resolve(calculate(requests[2].input));
-      await page.getByRole('button',{name:'Start blank route'}).click();
+      await blankRoute(page);
       assert.equal(await page.getByRole('textbox',{name:'Origin latitude'}).inputValue(),'');
       await page.getByRole('textbox',{name:'Origin latitude'}).fill('48');
       page.once('dialog',dialog => dialog.dismiss());
@@ -194,8 +205,87 @@ test('draft identity discards late calculations and protects selection, role and
     const {page:viewer,context:viewerContext}=await fixturePage(390,'light',{customer:true,role:'viewer',fleet,road:activeRoad});
     try {
       await select(viewer);
-      assert.equal(await viewer.getByRole('button',{name:'Plan from checkpoints'}).count(),0);
+      assert.equal(await viewer.getByRole('button',{name:'Edit route'}).count(),0);
       await viewer.getByText('Active · v4',{exact:true}).waitFor();
     } finally { await context.close(); }
+  } finally { await stop(); }
+});
+
+test('new shipment workspace confirms map points and safely replays a lost save', {timeout:70000}, async () => {
+  const raw = require('../../docs/maps-a3-2/kyiv-valhalla.json');
+  const {normalizeRoute,parseCalculation} = await import('../../services/gateway/src/routing/contract.js');
+  const mapInit = () => Object.defineProperty(window,'L',{configurable:true,set(leaflet) {
+    Object.defineProperty(window,'L',{value:leaflet,writable:true,configurable:true});
+    leaflet.Map.addInitHook(function(){ window.a5map=this; });
+  }});
+  const regional = process.env.TRACKIUM_OPENFREEMAP_TILES;
+  await start(undefined,null,regional ? {directory:regional,release:'20261124-kyiv-zhytomyr-lviv-rzeszow-z13'} : null,{},Boolean(regional));
+  try {
+    for (const [width,theme] of [[1440,'light'],[390,'dark'],[320,'light']]) {
+      const list = [], saves = [];
+      const source = {customer:true,fleet:list,physicalLocation:null,init:mapInit,calculate: input => ({
+        body:normalizeRoute(raw,parseCalculation(input),
+          {id:'44850cd34dc802e77101349be1d44df3f0641c7f5856aed3eeb188d2aedc40f6',
+            engine_version:'3.6.3',osm_snapshot:'2026-11-24'},'2026-11-28T00:00:00.000Z')
+      }),createShipment(input) {
+        saves.push(input);
+        if (!list.length) list.push({...fixture.shipment,...input,status:'draft',checkpoints:input.route});
+        return {shipment:list[0],abort:width===1440 && saves.length===1};
+      }};
+      const {page,context} = await fixturePage(width,theme,source);
+      try {
+        await openFleetExplorer(page);
+        await page.getByRole('button',{name:'+ New shipment',exact:true}).click();
+        await page.getByLabel('Shipment name',{exact:true}).fill('Kyiv workspace test');
+        await page.getByLabel('Device',{exact:true}).selectOption(fixture.registry.id);
+        await page.getByText(/Address search is unavailable/).waitFor();
+        for (const [label,center] of [['Origin',[50.4504,30.5236]],['Destination',[50.4147,30.5246]]]) {
+          await page.getByRole('group',{name:label}).getByRole('button',{name:'Pick on map'}).click();
+          await page.evaluate(center=>window.a5map.setView(center,13,{animate:false}),center);
+          await page.locator('#workspace-map').press('Enter');
+          await page.getByRole('group',{name:label}).getByText('Location set').waitFor();
+        }
+        await page.getByRole('button',{name:'Calculate route'}).click();
+        await page.getByText(/4.9 km · 7 min/).waitFor();
+        assert.equal(await page.locator('.planner-map-marker').count(),2);
+        assert.equal(await page.locator('.ux-device-position').count(),0);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        if (width===1440) {
+          await page.getByRole('button',{name:'Fit preview'}).click();
+          const marker = await page.locator('.planner-map-marker').filter({hasText:'A'}).boundingBox();
+          const x = marker.x+marker.width/2, y = marker.y+marker.height/2;
+          await page.mouse.move(x,y);
+          await page.mouse.down();
+          await page.mouse.move(x+30,y+20,{steps:8});
+          await page.mouse.up();
+          await page.locator('.planner-preview-line').waitFor({state:'detached'});
+          await page.getByText('Stops changed. Calculate a new route.').waitFor();
+          await page.getByRole('group',{name:'Origin'}).getByRole('button',{name:'Pick on map'}).click();
+          await page.evaluate(()=>window.a5map.setView([50.4504,30.5236],13,{animate:false}));
+          await page.locator('#workspace-map').press('Enter');
+          await page.getByRole('button',{name:'Calculate route'}).click();
+          await page.getByText(/4.9 km · 7 min/).waitFor();
+        }
+        if (process.env.TRACKIUM_PLANNER_SCREENSHOTS) {
+          await page.screenshot({path:join(process.env.TRACKIUM_PLANNER_SCREENSHOTS,'a5-create-'+width+'-'+theme+'.png'),fullPage:true});
+          if (width===1440) {
+            await page.emulateMedia({colorScheme:'dark'});
+            await page.screenshot({path:join(process.env.TRACKIUM_PLANNER_SCREENSHOTS,'a5-create-1440-dark.png'),fullPage:true});
+          }
+        }
+        await page.getByRole('button',{name:'Save shipment',exact:true}).click();
+        if (width===1440) {
+          await page.getByText(/status is uncertain/).waitFor();
+          await page.getByRole('button',{name:'Retry shipment save'}).click();
+        }
+        await page.getByText('Shipment saved as Draft.',{exact:true}).waitFor();
+        await page.getByRole('button',{name:'Save route proposal',exact:true}).waitFor();
+        if (process.env.TRACKIUM_PLANNER_SCREENSHOTS && width===1440)
+          await page.screenshot({path:join(process.env.TRACKIUM_PLANNER_SCREENSHOTS,'a5-created-draft.png'),fullPage:true});
+        assert.equal(list.length,1);
+        assert.equal(saves[0].route.length,2);
+        if (width===1440) assert.deepEqual(saves[1],saves[0]);
+      } finally { await context.close(); }
+    }
   } finally { await stop(); }
 });

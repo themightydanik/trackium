@@ -572,9 +572,15 @@
       const {draft} = fleet;
       for (const [index,row] of draft.rows.entries()) {
         const point = root.TrackiumRoutePlanner.point(row);
-        if (point) place('draft-stop:' + index,JSON.stringify(point), () =>
-          L.circleMarker([point.latitude,point.longitude],{pane:'fleetDraft',className:'planner-draft-stop',
-            radius:10,weight:2,dashArray:'2 3',fill:false,interactive:false}));
+        if (point) {
+          const label = index === 0 ? 'A' : index === draft.rows.length - 1 ? 'B' : String(index);
+          const title = root.TrackiumRoutePlanner.stopName(index,draft.rows.length);
+          place('draft-stop:' + index,JSON.stringify([draft.token,point,label,Boolean(draft.saveInput)]),() =>
+            L.marker([point.latitude,point.longitude],{pane:'fleetPreview',zIndexOffset:1000,
+              draggable:!draft.saveInput,title,alt:title,bubblingMouseEvents:false,
+              icon:L.divIcon({className:'planner-map-marker',iconSize:[30,30],iconAnchor:[15,15],html:label})})
+              .on('dragend',event => fleet.move?.(index,event.target.getLatLng(),draft.token)));
+        }
       }
       const preview = draft.preview;
       const shapes = routeGeometry(preview);

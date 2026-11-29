@@ -19,7 +19,8 @@ export async function migrate(pool) {
     '017_shipment_road_routes.sql',
     '018_device_activation.sql',
     '019_core_device_access.sql',
-    '020_shipment_workspace.sql'
+    '020_shipment_workspace.sql',
+    '021_shipment_creation_replay.sql'
   ];
   const client = await pool.connect();
   try {

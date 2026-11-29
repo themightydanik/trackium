@@ -75,13 +75,17 @@ function deviation(point, route) {
     })
   );
 }
+function publicShipment(row) {
+  const {creation_request_id, creation_request_hash, ...shipment} = row;
+  return shipment;
+}
 export async function shipment(client, tenant, id, lock = false) {
   const r = await client.query(
     'SELECT * FROM cargo_shipments WHERE tenant_id=$1 AND id=$2' + (lock ? ' FOR UPDATE' : ''),
     [tenant, uuid(id)]
   );
   if (!r.rowCount || r.rows[0].deleted_at) throw new ApiError(404, 'shipment not found');
-  return r.rows[0];
+  return publicShipment(r.rows[0]);
 }
 export async function appendEvent(client, s, type, data, key, time = new Date().toISOString()) {
   const previous = await client.query(
@@ -214,24 +218,31 @@ async function draftCanBeDeleted(db, tenant, id) {
 export function createShipmentService(pool) {
   return {
     async create(tenant, input, client) {
-      object(input, ['name', 'device_id', 'route', 'conditions']);
+      object(input, ['name', 'device_id', 'route', 'conditions', 'request_id']);
       text(input.name, 120);
       const parsed = routeAndConditions(input.route, input.conditions);
+      const key = input.request_id === undefined ? null : uuid(input.request_id);
+      const deviceId = uuid(input.device_id);
+      const digest = key && hash(canonicalize({name:input.name, device_id:deviceId, ...parsed}));
       const create = async (c) => {
-        const d = await boundDevice(c, tenant, input.device_id),
-          id = randomUUID();
-        await c.query(
-          'INSERT INTO cargo_shipments(id,tenant_id,name,device_id,source_trust,route,conditions) VALUES($1,$2,$3,$4,$5,$6,$7)',
-          [
-            id,
-            tenant,
-            input.name,
-            d.id,
-            d.mode === 'synthetic' ? 'synthetic' : 'unverified',
-            JSON.stringify(parsed.route),
-            parsed.conditions
-          ]
-        );
+        if (key) {
+          // Serialize transport retries even before the first shipment row exists.
+          await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',[tenant + '/' + key]);
+          const {rows:[existing]} = await c.query(
+            'SELECT * FROM cargo_shipments WHERE tenant_id=$1 AND creation_request_id=$2',[tenant,key]);
+          if (existing) {
+            if (existing.deleted_at || existing.creation_request_hash !== digest)
+              throw new ApiError(409,'Shipment creation request already used');
+            return publicShipment(existing);
+          }
+        }
+        const d = await boundDevice(c, tenant, deviceId), id = randomUUID();
+        const values = [id,tenant,input.name,d.id,d.mode === 'synthetic' ? 'synthetic' : 'unverified',
+          JSON.stringify(parsed.route),parsed.conditions];
+        const original = 'INSERT INTO cargo_shipments(id,tenant_id,name,device_id,source_trust,route,conditions';
+        await c.query(key
+          ? original + ',creation_request_id,creation_request_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)'
+          : original + ') VALUES($1,$2,$3,$4,$5,$6,$7)', key ? [...values,key,digest] : values);
         const s = await shipment(c, tenant, id, true);
         await setCheckpoints(c, s);
         await appendEvent(
@@ -254,7 +265,7 @@ export function createShipmentService(pool) {
         [tenant, cursor ? uuid(cursor) : null, limit + 1]
       );
       return {
-        shipments: r.rows.slice(0, limit),
+        shipments: r.rows.slice(0, limit).map(publicShipment),
         next_cursor: r.rows.length > limit ? r.rows[limit - 1].id : null
       };
     },

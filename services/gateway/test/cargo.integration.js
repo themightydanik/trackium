@@ -120,7 +120,7 @@ test(
           (
             await db.query('SELECT version FROM gateway_schema_migrations ORDER BY version')
           ).rows.map((r) => r.version),
-          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
         );
         simulated = (
           await req('/v1/simulated-devices', {
@@ -1251,4 +1251,39 @@ test('AOVX TCP and replay share the existing shipment transaction', { timeout: 3
     assert.equal(row.payload.occurred_at, row.received_at.toISOString());
     assert.equal(row.canonical_sha256, hash(row.canonical_event));
   });
+});
+
+test('concurrent shipment creation receipt is tenant scoped and retains a single Cargo genesis',async t=>{
+  const schema='cargo_create_'+randomUUID().replaceAll('-','');
+  const admin=new pg.Pool({connectionString:url});
+  await admin.query('CREATE SCHEMA '+schema);
+  const db=new pg.Pool({connectionString:url,options:'-c search_path='+schema});
+  t.after(async()=>{
+    await db.end();
+    await admin.query('DROP SCHEMA '+schema+' CASCADE');
+    await admin.end();
+  });
+  const {migrate}=await import('../src/telemetry/migrate.js');
+  const {createShipmentService}=await import('../src/cargo/shipments.js');
+  const {createTelemetryService}=await import('../src/telemetry/service.js');
+  const {initialize}=await import('../src/journal.js');
+  await initialize(db);
+  await migrate(db);
+  const tenant=randomUUID(), other=randomUUID();
+  await db.query("INSERT INTO telemetry_tenants(id,name) VALUES($1,'Create receipt'),($2,'Other company')",[tenant,other]);
+  const telemetry=createTelemetryService(db), shipments=createShipmentService(db);
+  const device=await telemetry.register(tenant,{label:'Unbound tracker record',mode:'real'});
+  const otherDevice=await telemetry.register(other,{label:'Other unbound tracker record',mode:'real'});
+  const input={request_id:randomUUID(),name:'Kyiv demo',device_id:device.id,route:[
+    {name:'Maidan',latitude:50.4504,longitude:30.5236},{name:'Lybidska',latitude:50.4147,longitude:30.5246}],
+    conditions:{temperature_min_c:2,temperature_max_c:8}};
+  const [first,replayed]=await Promise.all([shipments.create(tenant,input),shipments.create(tenant,input)]);
+  assert.equal(first.id,replayed.id);
+  assert.ok(!('creation_request_hash' in replayed));
+  await assert.rejects(shipments.create(tenant,{...input,name:'Different payload'}),{status:409});
+  const unrelated=await shipments.create(other,{...input,device_id:otherDevice.id});
+  assert.notEqual(unrelated.id,first.id);
+  assert.equal((await db.query('SELECT * FROM cargo_events WHERE shipment_id=$1',[first.id])).rowCount,1);
+  await shipments.workspace(tenant,randomUUID(),first.id,'delete',{request_id:randomUUID(),expected_version:0,expected_sequence:'1'});
+  await assert.rejects(shipments.create(tenant,input),{status:409});
 });

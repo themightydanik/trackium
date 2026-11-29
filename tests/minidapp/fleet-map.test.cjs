@@ -248,11 +248,13 @@ test('selected physical history stays distinct from the latest fix and the activ
       await page.locator('.fleet-manifest-list button').first().click();
       await page.locator('.fleet-road-line').waitFor();
       await page.locator('.fleet-gps-breadcrumb').waitFor();
-      await page.getByRole('button',{name:'Edit active road as draft'}).click();
+      await page.getByRole('button',{name:'Edit route'}).click();
+      await page.getByRole('group',{name:'Origin'}).getByText('Enter coordinates',{exact:true}).click();
       assert.equal(await page.getByRole('textbox',{name:'Origin latitude'}).inputValue(),String(revision.stops[0].latitude));
       assert.equal(await page.locator('.fleet-road-line').count(),1);
       assert.equal(await page.locator('.fleet-gps-breadcrumb').count(),1);
       assert.equal(await page.locator('.ux-device-position').count(),1);
+      await page.getByRole('button',{name:'Return to fleet view'}).click();
       await page.getByText(/Approximate distance from active road/).waitFor();
       await page.locator('[data-fleet-layer="observed"]').uncheck();
       assert.equal(await page.locator('.fleet-gps-breadcrumb, .ux-device-position').count(),0);
