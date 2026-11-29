@@ -451,7 +451,6 @@
         if (external) basemaps.OpenFreeMap = external.layer;
         if (vector) basemaps['Vector roads'] = L.layerGroup([...(vectorBacking ? [vectorBacking] : []), vector.layer]);
         if (roads) basemaps.Roads = roads;
-        basemaps['Geographic overview'] = L.layerGroup();
         const instance = mapInstance;
         startBasemap = saved => {
           basemapName = Object.hasOwn(basemaps,saved) ? saved : Object.keys(basemaps)[0];
