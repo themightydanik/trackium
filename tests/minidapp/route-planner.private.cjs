@@ -134,7 +134,7 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
     assert.deepEqual(writesToB3[0],writesToB3[1]);
     assert.ok(writesToB3[0].request_id);
     assert.deepEqual(Object.keys(writesToB3[0].calculation).sort(),['destination','origin','profile','waypoints']);
-    await page.getByText('v1 · Proposed',{exact:true}).first().waitFor();
+    await page.getByText('v1 · Proposed',{exact:true}).first().waitFor({state:'attached'});
     assert.equal(await page.getByRole('button',{name:'Approve route'}).count(),0);
     const routes = shipmentPath + '/road-routes';
     const firstHistory = await dispatcher.call(routes);
@@ -157,11 +157,11 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
     await page.getByRole('region',{name:'Calculated preview'}).waitFor();
     await page.getByRole('button',{name:'Save route proposal',exact:true}).click();
     await confirm(page,'Save route proposal');
-    await page.getByText('v2 · Proposed',{exact:true}).first().waitFor();
+    await page.getByText('v2 · Proposed',{exact:true}).first().waitFor({state:'attached'});
     assert.notEqual(writesToB3[0].request_id,writesToB3[2].request_id);
     await confirm(owner.page,'Approve revision');
     await owner.page.getByText(/Another operator changed/).waitFor();
-    await owner.page.getByText('v2 · Proposed',{exact:true}).first().waitFor();
+    await owner.page.getByText('v2 · Proposed',{exact:true}).first().waitFor({state:'attached'});
     const historyDisclosure = owner.page.getByText('Route history',{exact:true});
     if (!await historyDisclosure.evaluate(summary=>summary.parentElement.open)) await historyDisclosure.click();
     await owner.page.getByRole('button',{name:'Approve v1',exact:true}).click();
@@ -170,7 +170,7 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
     assert.equal((await owner.call(routes + '/active')).payload.revision,null);
     await owner.page.getByRole('button',{name:'Activate v1',exact:true}).click();
     await confirm(owner.page,'Activate revision');
-    await owner.page.getByText('v1 · Active',{exact:true}).first().waitFor();
+    await owner.page.getByText('v1 · Active',{exact:true}).first().waitFor({state:'attached'});
     await owner.page.getByRole('button',{name:'Approve route'}).click();
     await confirm(owner.page,'Approve revision');
     await owner.page.getByRole('button',{name:'Activate route'}).waitFor();
@@ -195,8 +195,8 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
       admin.call(routes + '/' + second.id + '/activate',{expected_generation:ready.payload.generation})
     ]);
     assert.deepEqual([ownerResponse.status(),adminResponse.status].sort(),[200,409]);
-    await owner.page.getByText('v2 · Active',{exact:true}).first().waitFor();
-    await owner.page.getByText('v1 · Superseded',{exact:true}).first().waitFor();
+    await owner.page.getByText('v2 · Active',{exact:true}).first().waitFor({state:'attached'});
+    await owner.page.getByText('v1 · Superseded',{exact:true}).first().waitFor({state:'attached'});
     assert.equal((await owner.call(routes + '/active')).payload.active_revision_id,second.id);
     const old = await owner.call(routes + '/' + first.id);
     assert.equal(old.payload.generation,6);

@@ -28,6 +28,7 @@ Chromium captures use an isolated shipment fixture and the recorded Kyiv B1 Valh
 | Mobile Light | [320 px](maps-a5/a5-create-320-light.webp) |
 | Mobile Dark | [390 px](maps-a5/a5-create-390-dark.webp) |
 | Draft saved before proposal | [Desktop](maps-a5/a5-created-draft.webp) |
+| Editing while v2 is active | [Desktop, isolated Valhalla stack](maps-a5/a5-edit-active.webp) |
 
 ## Rollout and rollback
 
