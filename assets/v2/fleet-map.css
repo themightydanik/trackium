@@ -119,9 +119,6 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
     border-block-start: 1px solid var(--tc-outline-subtle);
     margin-block-start: var(--tc-space-12);
     padding: var(--tc-space-8) 2px;
-    max-block-size: 50dvh;
-    overflow: auto;
-    overscroll-behavior: contain;
   }
   .fleet-v3 .fleet-manifest-list { max-block-size: 28dvh; }
 }
@@ -147,7 +144,6 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
     clip-path: inset(50%);
     overflow: hidden;
   }
-  .fleet-v3 #fleet-inspector-body { max-block-size: 42dvh; }
 }
 
 .fleet-v3 #fleet-inspector-body > :is(.fleet-planner,.fleet-lifecycle) { padding: 0; }
@@ -168,17 +164,12 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
   font-weight: 750;
   box-shadow: 0 1px 5px #0007;
 }
-@media (min-width: 1001px) {
-  .fleet-v3:has(.fleet-planner) #fleet-inspector-body { max-block-size: 70dvh; overflow: auto; }
-}
 
 .planner-address-results {
   display: grid;
   gap: .25rem;
   margin: 0;
   padding: .25rem;
-  max-block-size: 14rem;
-  overflow-y: auto;
   list-style: none;
 }
 .planner-address-results button {
@@ -280,14 +271,6 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
 }
 .fleet-v3 .planner-submit-bar p { margin: 0 0 .25rem; }
 .fleet-v3 .planner-submit-bar p:empty { display: none; }
-@media (min-width: 1001px) {
-  .fleet-v3 #fleet-inspector-body {
-    max-block-size: max(380px, 59dvh);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-gutter: stable;
-  }
-}
 @media (max-width: 560px) {
   .lite-workspace .fleet-v3:not([data-fullscreen="true"]) .ux-geo { height: clamp(300px, 53dvh, 540px); }
   .fleet-v3 .fleet-command .button { flex: 1 1 auto; }
@@ -299,7 +282,14 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
     linear-gradient(105deg, var(--visual-interactive), transparent 72%);
 }
 .fleet-v3 .fleet-command [data-planner="new"], .fleet-canvas-selection { display: none; }
-.fleet-v3 #fleet-inspector-body { scroll-padding-block-end: 4rem; }
+/* Keep the complete Shipment Inspector in document flow at every viewport size.
+   The page is the only vertical scrolling container; opening planner sections
+   or geocoding results grows the sidebar instead of creating nested scrolling. */
+.fleet-v3 #fleet-inspector-body {
+  max-block-size: none;
+  block-size: auto;
+  overflow: visible;
+}
 @media (max-width: 1000px) {
   .fleet-v3 .fleet-command [data-planner="new"] { display: inline-flex; }
   .fleet-v3 .fleet-manifest [data-planner="new"] { display: none; }
