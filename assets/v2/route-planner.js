@@ -165,7 +165,8 @@
       clearAddress(row) {
         row.search?.controller?.abort();
         row.search = null;
-        if (!row.geocoded) return;
+        // Coordinates changed independently of address search: neither a confirmed
+        // geocoded label nor an unconfirmed typed address describes the new point.
         row.name = '';
         row.query = '';
         row.geocoded = null;
