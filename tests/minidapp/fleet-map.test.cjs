@@ -406,3 +406,32 @@ test('reload restores only the authorized selected shipment and its stored road 
     }
   } finally { await stop(); }
 });
+
+test('Fleet status offers scoped Cargo transitions and keeps its layout at 200% text', async () => {
+  await start();
+  try {
+    for (const [role,width,theme] of [['owner',1440,'light'],['admin',1280,'dark'],
+      ['dispatcher',1024,'light'],['viewer',768,'dark'],['dispatcher',390,'dark'],['viewer',320,'light']]) {
+      const selected = {...fleet[0],status:'draft'};
+      const source = {customer:true,role,fleet:[selected],physicalLocation:null};
+      const {page,context} = await fixturePage(width,theme,source);
+      try {
+        await openFleetExplorer(page);
+        await page.locator('.fleet-manifest-list button').first().click();
+        const menu = page.locator('#fleet-inspector [data-shipment-status]');
+        if (role === 'viewer') {
+          assert.equal(await menu.count(),0);
+          assert.equal(await page.locator('.fleet-shipment-row [data-shipment-status]').count(),0);
+        } else {
+          await menu.focus();
+          assert.ok(await menu.evaluate(node=>document.activeElement===node));
+          assert.deepEqual(await menu.locator('option').evaluateAll(options=>options.map(option=>option.value)),
+            ['','active','cancelled']);
+          assert.equal(await page.locator('.fleet-shipment-row [data-shipment-status]').count(),1);
+        }
+        await page.evaluate(()=>{document.documentElement.style.fontSize='200%';});
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),role+' at '+width);
+      } finally { await context.close(); }
+    }
+  } finally { await stop(); }
+});

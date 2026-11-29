@@ -44,3 +44,4 @@ The UI captures use an isolated fixture with a recorded Valhalla response. The d
 - [Create 1440 Light](maps-a6-2/create-1440-light.webp) · [Create 1440 Dark](maps-a6-2/create-1440-dark.webp)
 - [Create 390 Dark](maps-a6-2/create-390-dark.webp) · [Create 320 Light](maps-a6-2/create-320-light.webp)
 - [Stored Proposed route after reload](maps-a6-2/restored-proposed.webp)
+- [Shipment registry](maps-a6-2/registry.webp) · [Fleet Inspector and shipment status](maps-a6-2/fleet-status.webp) · [Archived registry](maps-a6-2/registry-archive.webp)

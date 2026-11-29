@@ -267,7 +267,8 @@
     const archive = ['cancelled','completed'].includes(s.status);
     const remove = s.can_delete && ['owner','admin'].includes(state.session.role);
     if (!archive && !remove) return '';
-    return '<details class="shipment-workspace-actions"><summary>Manage shipment</summary>' +
+    return '<details class="shipment-workspace-actions" data-view-key="manage-shipment:' + esc(s.id) + '">' +
+      '<summary>Manage shipment</summary>' +
       (archive ? action(s.archived_at ? 'Restore from archive' : 'Archive shipment',
         s.archived_at ? 'workspace:restore' : 'workspace:archive',s.id) : '') +
       (remove ? action('Delete shipment','workspace:delete',s.id) : '') + '</details>';

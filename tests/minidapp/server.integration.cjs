@@ -939,12 +939,18 @@ test('New customer registers, adds a company and creates a shipment visible on t
   };
   const inspector = page.locator('#fleet-inspector');
   const openShipment = async card => {
+    const name = await card.getByRole('heading').innerText();
     await card.getByRole('button',{name:'Open on Fleet Map'}).click();
-    await inspector.locator('[data-server-action="view-shipment"]').waitFor();
+    await inspector.getByRole('heading',{name,exact:true}).waitFor();
+  };
+  const showManagement = async () => {
+    const manage = inspector.locator('.shipment-workspace-actions');
+    await manage.waitFor();
+    if (!await manage.evaluate(element=>element.open)) await manage.getByText('Manage shipment',{exact:true}).click();
   };
   const draft = await createDraft('Disposable A4 draft');
   await openShipment(await registry(draft.name));
-  await inspector.getByText('Manage shipment',{exact:true}).click();
+  await showManagement();
   await inspector.getByRole('button',{name:'Delete shipment'}).click();
   await capture('a4-delete-dialog');
   await page.getByRole('button',{name:'Confirm delete',exact:true}).click();
@@ -955,13 +961,13 @@ test('New customer registers, adds a company and creates a shipment visible on t
   await inspector.getByRole('combobox',{name:'Shipment status for '+cancelled.name}).selectOption('cancelled');
   await page.getByRole('button',{name:'Confirm cancellation'}).click();
   await openShipment(await registry(cancelled.name,'cancelled'));
-  await inspector.getByText('Manage shipment',{exact:true}).click();
+  await showManagement();
   await inspector.getByRole('button',{name:'Archive shipment'}).click();
   await page.getByRole('button',{name:'Confirm archive',exact:true}).click();
   const archivedCard = await registry(cancelled.name,'archived');
   await capture('a4-archived-list');
   await openShipment(archivedCard);
-  await inspector.getByText('Manage shipment',{exact:true}).click();
+  await showManagement();
   await inspector.getByRole('button',{name:'Restore from archive'}).click();
   await page.getByRole('button',{name:'Confirm restore',exact:true}).click();
   await page.getByRole('heading',{name:cancelled.name,exact:true}).waitFor({state:'detached'});
