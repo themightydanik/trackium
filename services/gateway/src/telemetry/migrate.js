@@ -20,7 +20,8 @@ export async function migrate(pool) {
     '018_device_activation.sql',
     '019_core_device_access.sql',
     '020_shipment_workspace.sql',
-    '021_shipment_creation_replay.sql'
+    '021_shipment_creation_replay.sql',
+    '022_shipment_assignments.sql'
   ];
   const client = await pool.connect();
   try {

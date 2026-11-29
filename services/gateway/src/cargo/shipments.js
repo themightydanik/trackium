@@ -310,6 +310,13 @@ export function createShipmentService(pool) {
           (tenant_id,shipment_id,request_id,actor_account_id,action,occurred_at)
           VALUES($1,$2,$3,$4,$5,now()) ON CONFLICT DO NOTHING`,[tenant,id,requestId,actor,action]);
         if (!inserted.rowCount) throw new ApiError(409,'request already used');
+        // Restore also closes grants left by an older Gateway that archived
+        // the shipment before archive began revoking assignments.
+        if (action === 'archive' || action === 'restore') {
+          await c.query(`UPDATE cargo_shipment_assignments
+            SET revoked_at=statement_timestamp(), revoked_by=$3
+            WHERE tenant_id=$1 AND shipment_id=$2 AND revoked_at IS NULL`,[tenant,id,actor]);
+        }
         return {replayed:false};
       });
     },

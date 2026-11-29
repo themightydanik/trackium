@@ -8,6 +8,7 @@ import { ApiError, invalid, object, text, uuid } from '../telemetry/schema.js';
 import { body, reply, query } from '../telemetry/api.js';
 import { claimDevice, renameOwnedDevice } from './device-activation.js';
 import { csrf } from './pairing.js';
+import { customerScopes, isFieldRole } from './authorization.js';
 import { hash, tenantLock, transaction } from './shared.js';
 
 const derive = promisify(scrypt);
@@ -82,7 +83,7 @@ export function createAccounts(pool, config, pairing, telemetry, mail) {
     if (write && !safeEqual(req.headers['x-csrf-token'], csrf(raw))) throw new ApiError(403, 'CSRF check failed');
     if (result.demo) delete result.email;
     return { ...result, csrf: csrf(raw), kind: 'session', customer: true,
-      scopes: !result.role ? [] : result.role === 'viewer' ? ['read'] : ['read', 'shipments'],
+      scopes: customerScopes(result.role),
       core_device_access: config.coreDeviceAccessEnabled === true && (!demoMode || result.pilot) && result.role === 'owner',
       device_activation: config.deviceActivationEnabled === true && !demoMode && result.role === 'owner',
       simulation_enabled: false };
@@ -127,6 +128,9 @@ export function createAccounts(pool, config, pairing, telemetry, mail) {
       const action = url.pathname.slice('/v1/account/'.length);
       const write = req.method === 'POST';
       pairing.originCheck(req, write);
+      if (!['session','switch','login','register','recover','verify','reset','accept'].includes(action) &&
+          isFieldRole((await session(req, write))?.role))
+        throw new ApiError(404, 'Account operation not found');
       if (write && action === 'aovx-enroll') {
         const identity = await authenticated(req, true);
         manager(identity);

@@ -1,6 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 import { ApiError, object, text, uuid } from '../telemetry/schema.js';
 import { reply, body, query } from '../telemetry/api.js';
+import { authorizeAssignmentOperation, confineFieldSession } from './authorization.js';
+import { createAssignments } from './assignments.js';
 import { MAX_BODY, parseCalculation } from '../routing/contract.js';
 function requireEmptyRequestBody(req) {
   const contentLength = req.headers['content-length'];
@@ -33,6 +35,7 @@ export function createCargoApi({
   geocoding,
   logger = console
 }) {
+  const assignments = createAssignments(pool);
   const authenticate =
     suppliedAuthenticate ??
     (async (req) =>
@@ -174,6 +177,36 @@ export function createCargoApi({
       if (accounts && path.startsWith('/v1/account/')) return await accounts.route(req, res, url);
       const identity = await authenticate(req),
         tenant = identity.tenant_id;
+      confineFieldSession(identity, path, req.method);
+      const field = /^\/v1\/field\/assignments(?:\/([^/]+))?$/.exec(path);
+      const management = /^\/v1\/shipments\/([^/]+)\/assignments(?:\/([^/]+))?$/.exec(path);
+      if (field || management) {
+        authorizeAssignmentOperation(identity, field ? 'read' : 'manage',
+          config.fieldAssignmentsEnabled, Boolean(req.headers.authorization));
+        if (field && req.method === 'GET') {
+          const q = query(url, field[1] ? [] : ['limit','cursor']);
+          return reply(res, 200, await assignments.read(identity, {
+            id: field[1] ? uuid(field[1]) : null,
+            cursor: q.cursor ? uuid(q.cursor) : null, limit: q.limit
+          }));
+        }
+        if (management) {
+          const shipmentId = uuid(management[1]);
+          if (!management[2] && req.method === 'GET') {
+            const q = query(url, ['limit','cursor']);
+            return reply(res, 200, await assignments.list(identity, shipmentId, {
+              cursor: q.cursor ? uuid(q.cursor) : null, limit: q.limit
+            }));
+          }
+          if (!management[2] && req.method === 'POST')
+            return reply(res, 201, await assignments.create(identity, shipmentId, (await body(req,4096)).input));
+          if (management[2] && req.method === 'DELETE') {
+            requireEmptyRequestBody(req);
+            return reply(res, 200, await assignments.revoke(identity, shipmentId, uuid(management[2])));
+          }
+        }
+        throw new ApiError(405, 'method not allowed');
+      }
       if (identity.customer && !identity.role && path !== '/v1/session')
         throw new ApiError(403, 'Choose a company first');
       if (identity.demo && (/^\/v1\/(?:proofs|proof-publisher)(?:\/|$)/.test(path) ||
