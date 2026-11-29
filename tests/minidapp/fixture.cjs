@@ -90,6 +90,13 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
         csrf: 'test-only',
         simulation_enabled: false
       };
+    else if (p === '/v1/geocoding') {
+      const response = route.request().method() === 'GET' ? {body:{enabled:Boolean(source.geocode)}} :
+        await source.geocode(route.request().postDataJSON());
+      try { await route.fulfill({status:response.status || 200,json:response.body}); }
+      catch (error) { if (!/closed|interception|Invalid|handled/i.test(error.message)) throw error; }
+      return;
+    }
     else if (p === '/v1/routes/calculate' && source.calculate) {
       const response = await source.calculate(route.request().postDataJSON());
       try { await route.fulfill({status:response.status || 200,json:response.body}); }

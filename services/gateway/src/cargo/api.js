@@ -30,6 +30,7 @@ export function createCargoApi({
   telemetryApi,
   routing,
   roadRoutes,
+  geocoding,
   logger = console
 }) {
   const authenticate =
@@ -181,6 +182,28 @@ export function createCargoApi({
       const scope = (name) => {
         if (!identity.scopes.includes(name)) throw new ApiError(403, 'insufficient scope');
       };
+      if (path === '/v1/geocoding') {
+        query(url, []);
+        if (identity.kind !== 'session' || identity.customer !== true || identity.demo ||
+            req.headers.authorization || !tenant || !identity.account_id ||
+            !['owner','admin','dispatcher'].includes(identity.role))
+          throw new ApiError(403,'Customer planning permission required');
+        scope('read');
+        scope('shipments');
+        if (req.method === 'GET') return reply(res,200,{enabled:Boolean(geocoding)});
+        if (req.method !== 'POST') throw new ApiError(405,'method not allowed');
+        if (!geocoding) throw new ApiError(503,'Address search is unavailable. Choose the location on the map.');
+        const input = (await body(req,2048)).input;
+        const abort = new AbortController();
+        const disconnected = () => abort.abort();
+        res.once('close',disconnected);
+        if (res.destroyed) { res.off('close',disconnected); return; }
+        try {
+          return reply(res,200,await geocoding(identity,input,abort.signal));
+        } finally {
+          res.off('close',disconnected);
+        }
+      }
       if (path === '/v1/routes/calculate') {
         if (!routing) throw new ApiError(404, 'not found');
         if (req.method !== 'POST') throw new ApiError(405, 'method not allowed');

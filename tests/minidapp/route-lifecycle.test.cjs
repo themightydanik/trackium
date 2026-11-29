@@ -133,3 +133,29 @@ test('proposal confirmation, retry and repeated clicks use one logical operation
     } finally { await context.close(); }
   } finally { await stop(); }
 });
+
+test('primary action targets highest pending revision even with shuffled API order', async () => {
+  await start();
+  try {
+    const {page,context} = await fixturePage(1440,'light',{customer:true});
+    try {
+      const result = await page.evaluate(() => {
+        const rows = [
+          {version:2,state:'approved',id:'older'},
+          {version:8,state:'active',id:'active'},
+          {version:5,state:'proposed',id:'latest'}
+        ];
+        const render = revisions => {
+          const html = window.TrackiumRouteLifecycle.nextAction({
+            session:{customer:true,role:'owner',scopes:['shipments']},shipment:{},road:{history:{revisions}}
+          });
+          const root = document.createElement('div');
+          root.innerHTML = html;
+          return [root.querySelector('strong').textContent,root.querySelector('button').textContent,html.includes('latest')];
+        };
+        return [render(rows),render(rows.reverse())];
+      });
+      assert.deepEqual(result,[['Proposed · v5','Approve route',true],['Proposed · v5','Approve route',true]]);
+    } finally { await context.close(); }
+  } finally { await stop(); }
+});

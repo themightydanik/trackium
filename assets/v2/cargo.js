@@ -2019,6 +2019,18 @@
       return;
     }
     const index = Number(target.dataset.index);
+    if (action === 'search-address') {
+      void planner.search(index);
+      return;
+    }
+    if (action === 'choose-address') {
+      if (planner.selectAddress(index,Number(target.dataset.result))) {
+        TrackiumComponents.focusMap('draft-stop:' + index);
+        $('#workspace-map')?.scrollIntoView({block:'nearest'});
+        $('[data-planner-name][data-index="' + index + '"]')?.focus({preventScroll:true});
+      }
+      return;
+    }
     if (action === 'pick' && planner.draft.rows[index]) {
       planner.draft.pick = planner.draft.pick === index ? null : index;
       render(true);
@@ -2031,7 +2043,7 @@
     const last = planner.draft.rows.length - 1;
     if (action === 'add' && last < 9) planner.edit(d => { d.rows.splice(last,0,{latitude:'',longitude:''}); d.pick = null; });
     else if (index > 0 && index < last && action === 'remove')
-      planner.edit(d => { d.rows.splice(index,1); d.pick = null; });
+      planner.edit(d => { planner.clearAddress(d.rows[index]); d.rows.splice(index,1); d.pick = null; });
     else if ((action === 'up' && index > 1 && index < last) ||
         (action === 'down' && index > 0 && index < last-1)) planner.edit(d => {
       const other = index + (action === 'up' ? -1 : 1);
@@ -2059,6 +2071,29 @@
     event.preventDefault();
     if (page() === 'map' && TrackiumRoutePlanner.allowed(server.state.session)) void planner.calculate();
   });
+  document.addEventListener('keydown', event => {
+    const field = event.target;
+    const stop = field.closest?.('.planner-stop');
+    if (!stop || !planner.draft?.geocoding) return;
+    const input = stop.querySelector('[data-planner-name]');
+    const choices = [...stop.querySelectorAll('[data-planner="choose-address"]')];
+    const index = Number(input.dataset.index);
+    if (field === input && event.key === 'Enter') {
+      event.preventDefault();
+      if (choices.length) choices[0].click();
+      else if (input.value.trim().length >= 3) void planner.search(index);
+    } else if (event.key === 'Escape' && (choices.length || planner.draft.rows[index].search)) {
+      event.preventDefault();
+      planner.dismissSearch(index);
+      input.focus();
+    } else if (choices.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
+               (field === input || choices.includes(field))) {
+      event.preventDefault();
+      const current = choices.indexOf(field);
+      choices[current < 0 ? (event.key === 'ArrowDown' ? 0 : choices.length - 1) :
+        (current + (event.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length].focus();
+    }
+  });
   document.addEventListener('input', function (event) {
     const field = event.target;
     if (planner.draft && field.id === 'planner-shipment-name') {
@@ -2066,7 +2101,7 @@
       return;
     }
     if (planner.draft && field.hasAttribute('data-planner-name')) {
-      planner.edit(d=>{d.rows[field.dataset.index].name = field.value;},false);
+      planner.addressInput(Number(field.dataset.index),field.value);
       return;
     }
     if (planner.draft && field.dataset.plannerCondition) {
@@ -2075,7 +2110,10 @@
     }
     if (planner.draft && event.target.dataset.plannerCoordinate) {
       const {index,plannerCoordinate} = event.target.dataset;
-      planner.edit(d => { d.rows[index][plannerCoordinate] = event.target.value; });
+      planner.edit(d => {
+        planner.clearAddress(d.rows[index]);
+        d.rows[index][plannerCoordinate] = event.target.value;
+      });
       return;
     }
     if (planner.draft && event.target.dataset.plannerTruck) {
