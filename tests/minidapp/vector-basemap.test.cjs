@@ -54,10 +54,9 @@ test('vector XYZ basemap renders locally, retains Leaflet state and falls back o
       await canvasesFit();
       assert.ok(await map.evaluate(el => el.querySelector('.maplibregl-canvas')===window.m1State[1]));
 
-      await page.getByText('Geographic overview',{exact:true}).click();
-      assert.equal(await map.locator('.maplibregl-canvas').count(),0);
+      assert.equal(await page.getByText('Geographic overview',{exact:true}).count(),0);
       await page.route('**/vector-tiles/**',route=>route.abort('failed'));
-      await page.getByText('Vector roads',{exact:true}).click();
+      await page.reload();
       await state('fallback');
       assert.ok(await map.locator('.workspace-map-land').count());
       assert.ok(await map.locator('.ux-device-position').count());
@@ -104,11 +103,10 @@ test('decoded roadless tiles are ready and missing or corrupt tiles are unavaila
       assert.ok(await map.evaluate(el=>el.querySelector('canvas')===window.originalCanvas));
 
       for (const [status,body] of [[404,''],[200,Buffer.from([0x0f])]]) {
-        await page.getByText('Geographic overview',{exact:true}).click();
         await page.unroute(tiles);
         await page.route(tiles,route=>route.fulfill({status,body,
           contentType:'application/vnd.mapbox-vector-tile'}));
-        await page.getByText('Vector roads',{exact:true}).click();
+        await page.reload();
         await state('fallback');
         assert.equal(await map.locator('.maplibregl-canvas').count(),1);
         assert.ok(await map.locator('.ux-device-position').count());
@@ -176,10 +174,8 @@ test('Fleet Map opens an empty workspace at Kyiv and keeps camera ownership with
           assert.deepEqual(await camera(),panned);
         }
         await page.evaluate(() => { window.originalMap = window.reviewMap; });
-        await page.getByText('Geographic overview',{exact:true}).click();
+        assert.equal(await page.getByText('Geographic overview',{exact:true}).count(),0);
         assert.equal(await kyivButton.count(),0);
-        assert.equal(await host.locator('.maplibregl-canvas').count(),0);
-        await page.getByText('Vector roads',{exact:true}).click();
         await page.emulateMedia({colorScheme:'dark'});
         if (directory) await page.waitForFunction(() => ['ready','partial'].includes(
           document.querySelector('#workspace-map')?.dataset.vectorState));
@@ -190,9 +186,8 @@ test('Fleet Map opens an empty workspace at Kyiv and keeps camera ownership with
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         await shot('kyiv-fullscreen-'+width);
         await page.keyboard.press('Escape');
-        await page.getByText('Geographic overview',{exact:true}).click();
         await page.route('**/vector-tiles/**',route => route.abort());
-        await page.getByText('Vector roads',{exact:true}).click();
+        await page.reload();
         await host.and(page.locator('[data-vector-state="fallback"]')).waitFor();
         assert.ok(await host.locator('.workspace-map-land').count());
         assert.equal((source.errors || []).length,0);
@@ -225,10 +220,7 @@ test('OpenFreeMap falls back on an HTTP outage and retries online only once', as
       await page.evaluate(()=>dispatchEvent(new Event('online')));
       await fallback();
       assert.equal(ctx.styleRequests,2);
-      await page.getByText('Geographic overview',{exact:true}).click();
-      await page.evaluate(()=>dispatchEvent(new Event('online')));
-      assert.equal(await map.getAttribute('data-open-map-state'),'hidden');
-      assert.equal(ctx.styleRequests,2);
+      assert.equal(await page.getByText('Geographic overview',{exact:true}).count(),0);
       assert.equal(await page.getByRole('button',{name:'Go to Kyiv — Zhytomyr'}).count(),0);
       assert.equal(await map.locator('.maplibregl-canvas').count(),0);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
