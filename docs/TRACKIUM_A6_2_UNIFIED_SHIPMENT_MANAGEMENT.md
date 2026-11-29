@@ -36,3 +36,11 @@ Tenant and session selection storage records a shipment ID only. Reload fetches 
 ## Rollout and rollback
 
 Review the actual Gateway and Chromium checks, then release matching Lite assets and Gateway together through the approved process. Inspect a disposable Draft and route proposal across reload and check a Viewer session. B4 graph, telemetry, proofs and geocoding credentials are outside this change. There is no migration. Rollback restores the previous application and Gateway pair without deleting shipments, route revisions, events or receipts. Keep a list of any Drafts that reached Cargo but failed initial route persistence during rollout.
+
+## Chromium evidence
+
+The UI captures use an isolated fixture with a recorded Valhalla response. The disposable private Gateway test separately creates a real Cargo Draft, calls Valhalla and stores the initial B3 revision in PostgreSQL. It reloads that shipment, asserts the same revision and graph, and exercises Cargo activation and cancellation. The loss-of-response test covers replay of both frozen request bodies. The PostgreSQL test covers concurrent receipt use, stale Draft edit, cross-tenant updates, disabled devices and incomplete deliveries.
+
+- [Create 1440 Light](maps-a6-2/create-1440-light.webp) · [Create 1440 Dark](maps-a6-2/create-1440-dark.webp)
+- [Create 390 Dark](maps-a6-2/create-390-dark.webp) · [Create 320 Light](maps-a6-2/create-320-light.webp)
+- [Stored Proposed route after reload](maps-a6-2/restored-proposed.webp)

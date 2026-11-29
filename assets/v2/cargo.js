@@ -2307,7 +2307,7 @@
   });
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   window.addEventListener('beforeunload', event => {
-    if (planner.draft?.dirty || planner.draft?.saveInput) { event.preventDefault(); event.returnValue = ''; }
+    if (planner.draft?.dirty || planner.draft?.saveInput || planner.draft?.initialRoute) { event.preventDefault(); event.returnValue = ''; }
   });
   window.addEventListener('hashchange', async () => {
     if (page() !== 'map' && !planner.close()) {

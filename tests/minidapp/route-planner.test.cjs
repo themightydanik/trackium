@@ -330,6 +330,10 @@ test('new shipment workspace confirms map points and safely replays a lost save'
         assert.equal(list.length,1);
         assert.equal(saves[0].route.length,2);
         if (width===1440) assert.deepEqual(saves[1],saves[0]);
+      } catch (error) {
+        error.message += ' [' + width + 'px, hash ' + await page.evaluate(()=>location.hash) +
+          ', browser errors ' + JSON.stringify(source.errors || []) + ']';
+        throw error;
       } finally { await context.close(); }
     }
   } finally { await stop(); }

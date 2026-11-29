@@ -47,6 +47,7 @@
     }
     function clear(message = '', phase = 'unpaired') {
       clearRoadRoute();
+      state.lastRoadRoute = null;
       nextSnapshotAt = 0;
       state.phase = phase;
       state.pages = {
@@ -318,6 +319,7 @@
               roadRequest = null;
               roadCheckedAt = Date.now();
               state.roadRoute = result;
+              state.lastRoadRoute = result;
               change('snapshot');
             }
           }

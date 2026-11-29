@@ -73,8 +73,11 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
     assert.equal(initial.generation,1);
     assert.equal(initial.active_revision_id,null);
     assert.equal(initial.revisions[0].state,'proposed');
-    const stored = (await owner.call(firstPath+'/road-routes/'+initial.revisions[0].id)).payload.revision;
+    const detailPath = firstPath+'/road-routes/'+initial.revisions[0].id;
+    const stored = (await owner.call(detailPath)).payload.revision;
+    const restoredRead = owner.page.waitForResponse(res=>new URL(res.url()).pathname===detailPath && res.ok());
     await owner.page.reload();
+    assert.deepEqual((await (await restoredRead).json()).revision,stored);
     const inspector = owner.page.locator('#fleet-inspector');
     await inspector.getByRole('heading',{name:created.name,exact:true}).waitFor();
     await inspector.locator('.fleet-summary').getByText('Proposed · v1',{exact:true}).waitFor();

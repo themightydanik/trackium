@@ -337,14 +337,14 @@
     return '<select class="shipment-status badge" data-shipment-status="' + esc(shipment.id) +
       '" aria-label="Shipment status for ' + esc(shipment.name) + '"' + (pending ? ' disabled aria-busy="true"' : '') +
       '><option value="">' + (pending ? 'Updating…' : esc(status)) + '</option>' +
-      choices.map(key=>'<option value="' + key + '">' + verbs[key] + '</option>').join('') + '</select>';
+      choices.map(key=>'<option data-view-key="status:' + key + '" value="' + key + '">' + verbs[key] + '</option>').join('') + '</select>';
   }
 
   function registryCard(shipment,state) {
     const device = state.data.devices.find(row=>row.registry.id === shipment.device_id);
     const stops = arr(shipment.checkpoints?.length ? shipment.checkpoints : shipment.route);
-    const revision = state.roadRoute?.id === shipment.id ?
-      state.roadRoute.displayRevision ?? state.roadRoute.revision : null;
+    const road = state.lastRoadRoute;
+    const revision = road?.id === shipment.id ? road.displayRevision ?? road.revision : null;
     return '<article class="panel server-content server-shipment shipment-registry-record" data-view-key="shipment:' +
       esc(shipment.id) + '"><div class="server-shipment-heading"><span class="ops-glyph">' + glyph('shipments') +
       '</span><h2>' + esc(shipment.name) + '</h2>' + badge(shipment.status) +

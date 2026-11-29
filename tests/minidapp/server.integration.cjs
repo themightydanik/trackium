@@ -281,12 +281,13 @@ test(
         .count,
       '0'
     );
-    await page.locator('#navigation a[href="#map"]').click();
+    await page.goto(origin + '/app/#map');
     await page
       .getByRole('region', {
         name: 'Geographic routes and last reported positions'
       })
       .waitFor();
+    await page.locator('.fleet-directory summary').click();
     assert.match(await page.locator('#main').innerText(), /30.52/);
     await page.setViewportSize({ width: 390, height: 844 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -755,7 +756,7 @@ test('Managed customer lifecycle through the operator CLI, Gateway and Lite', { 
   assert.deepEqual(await (await api(ownerA, proofs, 'POST', { event_id: eligible.id })).json(), { id: proofId });
   assert.equal((await api(ownerB, proofs + '/' + proofId + '/bundle')).status, 404);
   assert.equal(await browserRequest(pageA, proofs, 'POST', true), 403);
-  await pageA.locator('#navigation a[href="#proofs"]').click();
+  await pageA.goto(origin + '/app/#proofs');
   await pageA.getByText('Test evidence checked', { exact: true }).waitFor();
   await pageA.getByRole('button', { name: 'Recheck test evidence' }).click();
   await pageA.getByRole('heading', { name: 'Integritas · TEST_ONLY' }).last().waitFor();
@@ -1030,7 +1031,7 @@ test('New customer registers, adds a company and creates a shipment visible on t
   await page.locator('#map-selection').selectOption('shipment:'+shipment.id);
   await page.getByRole('button',{name:'Show on map',exact:true}).click();
   await page.getByRole('checkbox',{name:'Road route',exact:true}).uncheck();
-  await page.locator('.ux-route-stop:visible').first().click();
+  await page.locator('.leaflet-fleetPlan-pane .ux-route-stop').first().press('Enter');
   await page.locator('.leaflet-popup').getByRole('button',{name:'Shipment details'}).click();
   await page.locator('#detail-dialog[open]').waitFor();
   assert.match(await page.locator('#detail-dialog').innerText(), /Northline pilot cargo/);
