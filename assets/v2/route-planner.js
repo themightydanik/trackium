@@ -59,12 +59,77 @@
       draft.error = '';
     }
     return {
+      async availability(owner) {
+        try {
+          const result = await request('/v1/geocoding');
+          if (draft !== owner) return;
+          owner.geocoding = result.enabled === true;
+        } catch {
+          if (draft !== owner) return;
+          owner.geocoding = false;
+        }
+        changed();
+      },
+      async search(index) {
+        const owner = draft, row = owner?.rows[index];
+        if (!row || !owner.geocoding || owner.saveInput) return;
+        const query = (row.query ?? row.name ?? '').trim();
+        if (row.search?.query === query) return;
+        row.search?.controller?.abort();
+        const controller = new AbortController();
+        const search = row.search = {query,controller,message:'Searching addresses…',results:[]};
+        changed();
+        try {
+          const result = await request('/v1/geocoding','POST',{query},controller.signal);
+          if (draft !== owner || row.search !== search || !owner.rows.includes(row)) return;
+          search.results = result.results;
+          search.message = search.results.length ? '' : 'No matching addresses. Try another search or pick on the map.';
+        } catch (error) {
+          if (controller.signal.aborted || draft !== owner || row.search !== search) return;
+          search.message = error.status === 429 ? 'Search limit reached. Try again later or pick on the map.' :
+            'Address search is temporarily unavailable. Choose the location on the map.';
+          search.query = null;
+        }
+        search.controller = null;
+        changed();
+      },
+      dismissSearch(index) {
+        const row = draft?.rows[index];
+        if (!row) return;
+        row.search?.controller?.abort();
+        row.search = null;
+        changed();
+      },
+      addressInput(index,value) {
+        this.edit(d => {
+          const row = d.rows[index];
+          row.search?.controller?.abort();
+          row.search = null;
+          if (row.geocoded && value !== row.query) {
+            row.name = ''; row.latitude = ''; row.longitude = ''; row.geocoded = null; row.moved = false;
+          }
+          row.query = value;
+          if (!d.geocoding) row.name = value;
+        },Boolean(draft?.rows[index]?.geocoded));
+      },
+      selectAddress(index,resultIndex) {
+        const result = draft?.rows[index]?.search?.results[resultIndex];
+        if (!result) return false;
+        this.edit(d => {
+          const row = d.rows[index];
+          Object.assign(row,{latitude:result.latitude.toFixed(6),longitude:result.longitude.toFixed(6),
+            name:result.label.slice(0,80),query:result.label,geocoded:result.precision || 'location',search:null});
+          d.pick = null;
+        });
+        return true;
+      },
       get draft() { return draft; },
       close(force = false) {
         if (!force && draft?.saveInput) return false;
         if (!draft) return true;
         if (!force && draft.dirty && !root.confirm('Discard the unsaved route draft?')) return false;
         invalidate();
+        draft.rows.forEach(row=>row.search?.controller?.abort());
         draft = null;
         return true;
       },
@@ -75,6 +140,7 @@
         const vehicle = active?.calculation;
         draft = { shipment:shipment.id, rows:rows.length >= 2 && rows.length <= 10 ? rows : [blank(),blank()],
           profile:vehicle?.profile === 'truck' ? 'truck' : 'auto', truck:{...vehicle?.truck}, pick:null, dirty:false, preview:null, error:'', token:++serial };
+        void this.availability(draft);
         if ((fromPlan || active) && (rows.length < 2 || rows.length > 10 || rows.length !== stops?.length)) {
           draft.rows = [blank(),blank()];
           draft.error = 'The existing plan needs 2–10 valid stops to import. Start with the blank draft.';
@@ -96,9 +162,21 @@
         change(draft);
         changed();
       },
+      clearAddress(row) {
+        row.search?.controller?.abort();
+        row.search = null;
+        // A map-picked point must not inherit a confirmed or merely typed address.
+        // A blank stop has no previous address to invalidate.
+        const hadAddress = Boolean(row.geocoded || row.name?.trim() || row.query?.trim());
+        row.name = '';
+        row.query = '';
+        row.geocoded = null;
+        row.moved = hadAddress || Boolean(row.moved);
+      },
       move(index, latlng) {
         if (!draft?.rows[index]) return;
         this.edit(d => {
+          this.clearAddress(d.rows[index]);
           Object.assign(d.rows[index], {
             latitude:Math.max(-90,Math.min(90,latlng.lat)).toFixed(6),
             longitude:((((latlng.lng + 180) % 360 + 360) % 360) - 180).toFixed(6)
@@ -186,9 +264,18 @@
       const intermediate = i > 0 && i < draft.rows.length-1;
       const title = stopName(i,draft.rows.length);
       return '<fieldset class="planner-stop"><legend>' + title + '</legend>' +
-        '<label>Address or stop name<input class="text-input" maxlength="80" data-planner-name data-index="' + i +
-        '" value="' + esc(row.name || '') + '"></label>' +
-        '<p class="planner-point-status">' + (point(row) ? 'Location set' : 'Choose a location') + '</p>' +
+        '<label>' + (draft.geocoding ? 'Enter address or place' : 'Address or stop name') +
+        '<input class="text-input" maxlength="' + (draft.geocoding ? 160 : 80) + '" data-planner-name data-index="' + i +
+        '" value="' + esc(row.query ?? row.name ?? '') + '"></label>' +
+        (draft.geocoding ? button('Search address','search-address',i,(row.query ?? row.name ?? '').trim().length < 3) : '') +
+        (row.search?.message ? '<p role="status">' + esc(row.search.message) + '</p>' : '') +
+        (row.search?.results.length ? '<ul class="planner-address-results" aria-label="Address results">' +
+          row.search.results.map((result,j) => '<li><button type="button" data-planner="choose-address" data-index="' + i +
+            '" data-result="' + j + '"><strong>' + esc(result.label) + '</strong><small>' +
+            esc([result.city,result.region,result.country || result.country_code,result.precision].filter(Boolean).join(' · ')) +
+            '</small></button></li>').join('') + '</ul>' : '') +
+        '<p class="planner-point-status">' + (row.geocoded ? 'Location set · ' + esc(row.geocoded) :
+          row.moved ? 'Marker moved. Previous address cleared.' : point(row) ? 'Location set' : 'Choose a location') + '</p>' +
         '<details data-view-key="coordinates:' + i + '"><summary>Enter coordinates</summary><div class="planner-coordinates">' +
         ['latitude','longitude'].map(key =>
           '<label>' + (key === 'latitude' ? 'Latitude' : 'Longitude') +
@@ -221,7 +308,9 @@
           tolerance_c:'Tolerance (°C)',max_deviation_m:'Deviation limit (m)'}).map(([key,label])=>
           '<label>' + label + '<input class="text-input" type="number" step="any" data-planner-condition="' + key +
           '" value="' + esc(draft.conditions[key]) + '"></label>').join('') + '</details>' : '') +
-      '<p>Address search is unavailable. Name each stop and set its location on the map or with coordinates.</p>' + rows +
+      (draft.geocoding ? '<p>Search sends the entered address to <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a>. ' +
+        'Address data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>.</p>' :
+        '<p>Address search is unavailable. Name each stop and set its location on the map or with coordinates.</p>') + rows +
       button('Add waypoint','add',undefined,draft.rows.length >= 10) +
       '<label class="planner-profile">Vehicle profile<select class="text-input" id="planner-profile">' +
       '<option value="auto"' + (draft.profile === 'auto' ? ' selected' : '') + '>Passenger car</option>' +

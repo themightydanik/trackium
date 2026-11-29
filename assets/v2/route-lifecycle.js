@@ -280,7 +280,8 @@
       (view.uncertain ? '<p>' + (view.uncertain.here ? 'A proposal may already have been stored.' :
         'Another shipment has an unresolved proposal in this session. Return to that shipment to retry it.') + '</p>' +
         (view.uncertain.here && root.TrackiumRoutePlanner.allowed(view.session) ? action('Retry exact proposal','retry','',view.busy) : '') : '');
-      const revision = view.road?.history?.revisions.find(row=>['proposed','approved'].includes(row.state));
+      const revision = view.road?.history?.revisions.reduce((latest,row) =>
+        ['proposed','approved'].includes(row.state) && (!latest || row.version > latest.version) ? row : latest,null);
       if (!revision) return feedback;
       const approve = revision.state === 'proposed';
       return feedback + '<div class="fleet-next-route"><strong>' + label(revision.state) + ' · v' + esc(revision.version) +

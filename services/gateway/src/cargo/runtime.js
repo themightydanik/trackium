@@ -18,6 +18,7 @@ import { createSimulator, startWorker } from './simulator.js';
 import { createPairing, publicOrigin } from './pairing.js';
 import { createRouteRevisions } from '../routing/revisions.js';
 import { createRouting } from '../routing/service.js';
+import { createGeocoding } from './geocoding.js';
 import { createCargoApi } from './api.js';
 import { createWebHandler } from './web.js';
 import { createIngressGuard } from '../ingress.js';
@@ -135,6 +136,7 @@ export function createRuntime(
       config,
       telemetryApi,
       routing,
+      geocoding: createGeocoding(config.geocodingKey,pool),
       roadRoutes: createRouteRevisions(pool, routing),
       logger
     }),
