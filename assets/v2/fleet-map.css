@@ -311,3 +311,21 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
   border-block-start: 2px dashed #ae83ff;
   background: none;
 }
+.fleet-shipment-row {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  align-items: start;
+  border-block-end: 1px solid var(--tc-outline-subtle);
+}
+.fleet-v3 .fleet-shipment-row > button { border-block-end: 0; }
+.fleet-shipment-row > :is(select,.badge) { justify-self: start; margin: 0 .5rem .4rem; }
+.shipment-status {
+  min-block-size: 2rem;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  border: 1px solid var(--tc-outline);
+  background: var(--tc-surface-raised);
+  color: var(--tc-text-primary);
+  cursor: pointer;
+}
+.shipment-status:disabled { cursor: wait; }

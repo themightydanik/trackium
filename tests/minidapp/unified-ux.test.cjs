@@ -47,17 +47,10 @@ test('poll refresh preserves public drafts, focused search and structured route 
     await page.locator('#server-search').evaluate((e) => e === document.activeElement),
     true
   );
-  await page.getByRole('button', { name: 'Create shipment', exact: true }).click();
-  assert.equal(await page.locator('[data-route-stop]').count(), 2);
-  await page.getByRole('button', { name: 'Add route stop' }).click();
-  assert.equal(await page.locator('[data-route-stop]').count(), 3);
-  await page.locator('[data-route-remove]').last().click();
-  assert.equal(await page.locator('[data-route-stop]').count(), 2);
-  assert.equal(
-    await page.locator('[name=route]').count(),
-    0,
-    'route JSON is no longer the primary form'
-  );
+  assert.equal(await page.getByRole('button',{name:'Create shipment',exact:true}).count(),0);
+  await page.getByRole('button',{name:'Open on Fleet Map',exact:true}).first().click();
+  await page.locator('.fleet-map-workspace').waitFor();
+  assert.equal(await page.locator('#server-shipment-form').count(),0);
   await context.close();
 });
 

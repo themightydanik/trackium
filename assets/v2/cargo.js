@@ -1067,7 +1067,9 @@
     // Let the hashchange guard resolve pending navigation before reconciling a new page.
     if (snapshot && !changedIdentity && renderedPage === 'map' && current !== 'map' && planner.draft) return;
     if (changedIdentity) {
-      planner.close(true);
+      const temporary = ['offline','unavailable','reconnecting'].includes(server.state.phase);
+      if (!temporary || !planner.suspendSave(renderedIdentity)) planner.close(true);
+      if (!temporary && identity === 'unpaired') planner.discardSuspendedSave();
       stopDeviceLab();
       $('#detail-dialog').close();
       $('#dialog-content').innerHTML = '';
@@ -1076,6 +1078,13 @@
       (serverViews[renderedPage] ||= {}).scroll = window.scrollY;
     const fleet = lite && current === 'map' && server.state.connected && !state.demo && server.state.data
       ? (serverViews.map ||= {}) : null;
+    if (fleet && changedIdentity && TrackiumRoutePlanner.allowed(server.state.session)) {
+      const resumed = planner.resumeSave(identity);
+      if (resumed) {
+        fleet.shipment = resumed.shipment;
+        fleet.fleetInspector = true;
+      }
+    }
     if (fleet && !Object.hasOwn(fleet,'shipment')) {
       fleet.shipment = server.fleetSelection();
       if (fleet.shipment) fleet.fleetInspector = true;
@@ -1460,6 +1469,39 @@
   });
   mobileNavigation.addEventListener('change', closeMenu);
   syncMenu();
+  const transitioning = new Set();
+  let fleetEntry;
+  function openFleet(entry) {
+    fleetEntry = {entry, session:server.state.session?.id};
+    location.hash = 'map';
+  }
+  async function changeShipmentStatus(id,status,confirmed = false) {
+    const shipment = server.state.data?.shipments.find(row=>row.id === id);
+    if (!shipment || transitioning.has(id) ||
+        !TrackiumServerView.statusOptions(shipment,server.state).includes(status)) return;
+    if (status === 'cancelled' && !confirmed) {
+      openDialog('<h2 id="dialog-title">Cancel this shipment?</h2><p>' + escape(shipment.name) +
+        ' will move to shipment history.</p><div class="form-actions">' +
+        '<button type="button" class="button secondary" data-action="close-dialog">Keep shipment</button>' +
+        '<button type="button" class="button primary" data-server-action="transition:cancelled" data-confirmed="true" data-server-id="' +
+        escape(id) + '">Confirm cancellation</button></div>');
+      return;
+    }
+    transitioning.add(id);
+    server.state.shipmentTransitions = transitioning;
+    render(true);
+    try {
+      await server.mutate('/v1/shipments/' + encodeURIComponent(id) + '/transitions',{status});
+      if (confirmed) $('#detail-dialog').close();
+      toast('Shipment status updated.');
+    } catch (error) {
+      await server.refresh();
+      toast(error.status === 409 ? 'Shipment changed or the transition is unavailable. Review the refreshed status.' : error.message);
+    } finally {
+      transitioning.delete(id);
+      render(true);
+    }
+  }
   document.addEventListener('click', async function (event) {
     const target = event.target.closest('button, a');
     if (target?.dataset.routeAction && page() === 'map' && lifecycle.view) {
@@ -1562,6 +1604,14 @@
       try {
         const id = target.dataset.serverId;
         dialogAnchor = { action: serverAction, record: id };
+        if (lite && ['map-entry','create-on-map'].includes(serverAction)) {
+          openFleet(serverAction === 'map-entry' ? id : 'new');
+          return;
+        }
+        if (lite && serverAction.startsWith('transition:')) {
+          await changeShipmentStatus(id,serverAction.split(':')[1],target.dataset.confirmed === 'true');
+          return;
+        }
         if (serverAction.startsWith('workspace:')) {
           const operation = serverAction.split(':')[1];
           const shipment = server.state.data?.shipments.find(row => row.id === id);
@@ -2003,17 +2053,22 @@
         view.fleetFilter = 'working';
         server.revealShipment(shipment.id);
         void server.setShipmentView('map','working');
-      });
+      },id => server.watchRoadRoute(id,true));
+      return;
+    }
+    if (action === 'update') {
+      void planner.updateShipment(async () => { await server.refresh(); render(true); toast('Draft changes saved.'); });
       return;
     }
     const shipment = server.state.data?.shipments.find(entry => entry.id === serverViews.map?.shipment);
     if ((!shipment && !planner.draft) || shipment?.archived_at) return;
-    if (['import','active','blank'].includes(action)) {
-      if (!shipment) return;
+    if (['import','active','blank','edit-shipment'].includes(action)) {
+      if (!shipment || (action === 'edit-shipment' && shipment.status !== 'draft')) return;
       const road = server.state.roadRoute;
       const active = action === 'active' && road?.id === shipment.id && road.revision?.state === 'active' ? road.revision : null;
       if ((action === 'active' && !active) || !planner.close()) return;
-      planner.start(shipment,action === 'import',active);
+      if (action === 'edit-shipment') planner.startEdit(shipment);
+      else planner.start(shipment,action === 'import',active);
       render(true);
       $('#planner-title').setAttribute('tabindex','-1');
       $('#planner-title').focus();
@@ -2055,7 +2110,7 @@
       return;
     }
     const last = planner.draft.rows.length - 1;
-    if (action === 'add' && last < 9) planner.edit(d => { d.rows.splice(last,0,{latitude:'',longitude:''}); d.pick = null; });
+    if (action === 'add' && last < (planner.draft.editingShipment ? 31 : 9)) planner.edit(d => { d.rows.splice(last,0,{latitude:'',longitude:''}); d.pick = null; });
     else if (index > 0 && index < last && action === 'remove')
       planner.edit(d => { planner.clearAddress(d.rows[index]); d.rows.splice(index,1); d.pick = null; });
     else if ((action === 'up' && index > 1 && index < last) ||
@@ -2084,7 +2139,7 @@
     }
     if (event.target.id !== 'fleet-planner-form') return;
     event.preventDefault();
-    if (page() === 'map' && TrackiumRoutePlanner.allowed(server.state.session)) void planner.calculate();
+    if (page() === 'map' && TrackiumRoutePlanner.allowed(server.state.session) && !planner.draft?.editingShipment) void planner.calculate();
   });
   document.addEventListener('keydown', event => {
     const field = event.target;
@@ -2160,6 +2215,12 @@
     }
   });
   document.addEventListener('change', function (event) {
+    if (event.target.dataset.shipmentStatus) {
+      const {value} = event.target;
+      event.target.value = '';
+      if (value) void changeShipmentStatus(event.target.dataset.shipmentStatus,value);
+      return;
+    }
     if (['fleet-filter','shipment-workspace-filter'].includes(event.target.id)) {
       const fleet = event.target.id === 'fleet-filter';
       const key = fleet ? 'map' : 'shipments';
@@ -2246,9 +2307,9 @@
   });
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   window.addEventListener('beforeunload', event => {
-    if (planner.draft?.dirty || planner.draft?.saveInput) { event.preventDefault(); event.returnValue = ''; }
+    if (planner.draft?.dirty || planner.draft?.saveInput || planner.draft?.initialRoute) { event.preventDefault(); event.returnValue = ''; }
   });
-  window.addEventListener('hashchange', () => {
+  window.addEventListener('hashchange', async () => {
     if (page() !== 'map' && !planner.close()) {
       history.replaceState(null,'','#map');
       return;
@@ -2260,7 +2321,22 @@
     $('#detail-dialog').close();
     render();
     $('#main').focus({ preventScroll: true });
-    if (lite && server.state.session?.customer) void server.refresh();
+    const intent = fleetEntry;
+    fleetEntry = null;
+    if (page() === 'map' && intent?.session === server.state.session?.id && intent) {
+      if (intent.entry === 'new') {
+        if (TrackiumRoutePlanner.allowed(server.state.session)) handlePlanner({dataset:{planner:'new'}});
+      } else {
+        server.fleetSelection(intent.entry);
+        server.revealShipment(intent.entry);
+        await server.refresh();
+        if (page() === 'map' && server.state.session?.id === intent.session &&
+            server.state.data?.shipments.some(row=>row.id === intent.entry)) {
+          selectFleetShipment(intent.entry);
+          TrackiumComponents.focusShipment(intent.entry);
+        }
+      }
+    } else if (lite && server.state.session?.customer) void server.refresh();
   });
   document.addEventListener('keydown', (event) => {
     const fullscreen = $('#fleet-v3[data-fullscreen="true"] #fleet-map-canvas');

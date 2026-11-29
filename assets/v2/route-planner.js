@@ -51,7 +51,7 @@
     return {result,stops};
   }
   function create(request, changed) {
-    let draft, serial = 0;
+    let draft, suspended, serial = 0;
     function invalidate() {
       draft.pending?.abort();
       draft.pending = null;
@@ -124,10 +124,29 @@
         return true;
       },
       get draft() { return draft; },
+      suspendSave(identity) {
+        if (!draft || (!draft.saveInput && !draft.initialRoute)) return false;
+        draft.saveController?.abort();
+        draft.error = draft.shipment ? 'Shipment saved. Route proposal needs attention.' :
+          'Shipment status is uncertain. Retry the same save before leaving this workspace.';
+        suspended = {identity,draft};
+        draft = null;
+        return true;
+      },
+      resumeSave(identity) {
+        const recovery = suspended;
+        suspended = null;
+        if (recovery?.identity !== identity) return null;
+        draft = recovery.draft;
+        return draft;
+      },
+      discardSuspendedSave() { suspended = null; },
       close(force = false) {
-        if (!force && draft?.saveInput) return false;
+        if (!force && (draft?.saveInput || draft?.saving)) return false;
         if (!draft) return true;
+        if (!force && draft.initialRoute && !root.confirm('Leave this shipment and check its route history later?')) return false;
         if (!force && draft.dirty && !root.confirm('Discard the unsaved route draft?')) return false;
+        draft.saveController?.abort();
         invalidate();
         draft.rows.forEach(row=>row.search?.controller?.abort());
         draft = null;
@@ -152,8 +171,52 @@
         draft.device = '';
         draft.conditions = {temperature_min_c:2,temperature_max_c:8,tolerance_c:1,max_deviation_m:1000};
       },
+      startEdit(shipment) {
+        this.start(shipment,true);
+        draft.editingShipment = true;
+        draft.name = shipment.name;
+        draft.device = shipment.device_id;
+        draft.conditions = {...shipment.conditions};
+        draft.originalStops = shipment.route ?? [];
+        draft.rows = draft.originalStops.map(stop=>({name:stop.name,latitude:stop.latitude,longitude:stop.longitude}));
+        draft.error = '';
+        draft.expectedSequence = shipment.event_sequence == null ? undefined : String(shipment.event_sequence);
+      },
+      async updateShipment(onSaved) {
+        const owner = draft;
+        if (!owner?.editingShipment || owner.saving) return;
+        owner.saving = true;
+        owner.error = '';
+        changed();
+        try {
+          if (!owner.name.trim() || !owner.device) throw new Error('Enter a shipment name and select a device.');
+          const route = owner.rows.map((row,index) => {
+            const latitude = Number(row.latitude), longitude = Number(row.longitude);
+            if (String(row.latitude ?? '').trim() === '' || String(row.longitude ?? '').trim() === '' ||
+                !Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude)>85 || Math.abs(longitude)>180)
+              throw new Error(stopName(index,owner.rows.length) + ': choose a valid location.');
+            const original = owner.originalStops.find(stop=>stop.latitude===latitude && stop.longitude===longitude);
+            return {latitude,longitude,name:row.name?.trim() || stopName(index,owner.rows.length),
+              ...(original?.radius_m && {radius_m:original.radius_m})};
+          });
+          const shipment = await request('/v1/shipments/' + owner.shipment,'PATCH',{
+            name:owner.name.trim(),device_id:owner.device,route,conditions:{...owner.conditions},expected_sequence:owner.expectedSequence
+          });
+          if (draft !== owner) return;
+          owner.saving = false;
+          owner.dirty = false;
+          this.close(true);
+          onSaved(shipment);
+        } catch (error) {
+          if (draft !== owner) return;
+          owner.error = error.message || 'Draft could not be saved. Refresh the shipment before retrying.';
+        } finally {
+          owner.saving = false;
+          if (draft === owner) changed();
+        }
+      },
       edit(change, geometry = true) {
-        if (!draft || draft.saveInput) return;
+        if (!draft || draft.saveInput || draft.saving || draft.initialRoute) return;
         if (geometry) {
           draft.stale ||= Boolean(draft.preview);
           invalidate();
@@ -187,10 +250,10 @@
       pick(latlng) {
         if (draft?.pick != null) this.move(draft.pick,latlng);
       },
-      async saveShipment(onSaved) {
-        if (!draft || draft.shipment || draft.saving || !draft.preview) return;
+      async saveShipment(onSaved, onRouteSaved) {
+        if (!draft || draft.saving || !draft.preview || (draft.shipment && !draft.initialRoute)) return;
         const owner = draft;
-        if (!owner.saveInput) {
+        if (!owner.shipment && !owner.saveInput) {
           if (!owner.name.trim() || !owner.device) {
             owner.error = 'Enter a shipment name and select a device.';
             return changed();
@@ -203,29 +266,54 @@
           };
         }
         owner.saving = true;
+        const controller = owner.saveController = new AbortController();
         owner.error = '';
         changed();
         try {
-          const shipment = await request('/v1/shipments','POST',owner.saveInput);
-          if (draft !== owner) return;
-          owner.shipment = shipment.id;
-          owner.dirty = false;
-          owner.saveInput = null;
-          owner.saved = true;
-          onSaved(shipment);
+          if (!owner.shipment) {
+            const shipment = await request('/v1/shipments','POST',owner.saveInput,controller.signal);
+            if (draft !== owner || controller.signal.aborted) return;
+            owner.shipment = shipment.id;
+            owner.dirty = false;
+            owner.saveInput = null;
+            owner.saved = true;
+            // This operation may only claim the empty B3 head. The receipt is checked
+            // before generation by the existing proposal endpoint.
+            owner.initialRoute = {expected_generation:0,request_id:root.crypto.randomUUID(),
+              calculation:structuredClone(owner.preview.input)};
+            onSaved(shipment);
+            changed();
+          }
+          const result = await request('/v1/shipments/' + owner.shipment + '/road-routes','POST',owner.initialRoute,controller.signal);
+          if (draft !== owner || controller.signal.aborted) return;
+          owner.initialRoute = null;
+          owner.routeSaved = true;
+          owner.preview = null;
+          onRouteSaved(owner.shipment,result);
         } catch (error) {
-          if (draft !== owner) return;
-          const definitive = [400,403,404,409,422].includes(error.status);
-          if (definitive) owner.saveInput = null;
-          owner.error = definitive ? error.message :
-            'Shipment status is uncertain. Retry the same save before leaving this workspace.';
+          if (draft !== owner || controller.signal.aborted) return;
+          if (owner.shipment) {
+            owner.error = 'Shipment saved. Route proposal needs attention.';
+            if (error.status === 409) {
+              owner.initialRoute = null;
+              owner.routeConflict = true;
+              owner.error += ' Route history changed. Review the latest revisions before saving another proposal.';
+              onRouteSaved(owner.shipment);
+            }
+          } else {
+            const definitive = [400,403,404,409,422].includes(error.status);
+            if (definitive) owner.saveInput = null;
+            owner.error = definitive ? error.message :
+              'Shipment status is uncertain. Retry the same save before leaving this workspace.';
+          }
         } finally {
           owner.saving = false;
+          owner.saveController = null;
           if (draft === owner) changed();
         }
       },
       async calculate() {
-        if (!draft || draft.pending || draft.saveInput) return;
+        if (!draft || draft.pending || draft.saveInput || draft.initialRoute || draft.saving) return;
         let input;
         invalidate();
         try { input = payload(draft); }
@@ -294,12 +382,12 @@
     const duration = (minutes >= 60 ? Math.floor(minutes/60) + ' h ' : '') + minutes % 60 + ' min';
     const maneuvers = route?.legs.flatMap(leg => Array.isArray(leg.maneuvers) ? leg.maneuvers : []).slice(0,512) || [];
     return '<section class="fleet-planner" data-view-key="planner:' + draft.token + '" aria-labelledby="planner-title">' +
-      '<header><h2 id="planner-title">' + (draft.shipment ? 'Road route planner' : 'New shipment') +
+      '<header><h2 id="planner-title">' + (draft.editingShipment ? 'Edit draft shipment' : draft.shipment ? 'Road route planner' : 'New shipment') +
       '</h2>' + button('Return to fleet view','close',undefined,Boolean(draft.saveInput)) + '</header>' +
-      (draft.saved ? '<p role="status">Shipment saved as Draft.</p>' : '') +
+      (draft.routeSaved ? '<p role="status">Shipment and route saved</p>' : '') +
       (active ? '<p>Active v' + esc(active.version) + ' stays in use until another revision is activated.</p>' : '') +
-      '<form id="fleet-planner-form" novalidate><fieldset class="planner-fields"' + (draft.saveInput ? ' disabled' : '') + '>' +
-      (!draft.shipment ? '<details class="planner-setup" data-view-key="planner-setup" open><summary>Shipment setup</summary><label>Shipment name<input class="text-input" maxlength="120" id="planner-shipment-name" value="' +
+      '<form id="fleet-planner-form" novalidate><fieldset class="planner-fields"' + (draft.saveInput || draft.initialRoute || draft.saving ? ' disabled' : '') + '>' +
+      (!draft.shipment || draft.editingShipment ? '<details class="planner-setup" data-view-key="planner-setup" open><summary>Shipment setup</summary><label>Shipment name<input class="text-input" maxlength="120" id="planner-shipment-name" value="' +
         esc(draft.name) + '"></label><label>Device<select class="text-input" id="planner-device" aria-label="Device"><option value="">Select a device</option>' +
         devices.filter(d=>d.registry.enabled !== false).map(({registry})=>'<option value="' + esc(registry.id) + '"' +
           (draft.device === registry.id ? ' selected' : '') + '>' + esc(registry.label) + '</option>').join('') +
@@ -311,16 +399,21 @@
       (draft.geocoding ? '<p>Search sends the entered address to <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a>. ' +
         'Address data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>.</p>' :
         '<p>Address search is unavailable. Name each stop and set its location on the map or with coordinates.</p>') + rows +
-      button('Add waypoint','add',undefined,draft.rows.length >= 10) +
+      button('Add waypoint','add',undefined,draft.rows.length >= (draft.editingShipment ? 32 : 10)) +
       '<label class="planner-profile">Vehicle profile<select class="text-input" id="planner-profile">' +
       '<option value="auto"' + (draft.profile === 'auto' ? ' selected' : '') + '>Passenger car</option>' +
       '<option value="truck"' + (draft.profile === 'truck' ? ' selected' : '') + '>Truck</option></select></label>' + truck +
       '</fieldset><div class="planner-submit-bar"><p role="status">' + esc(draft.error ||
         (draft.pending ? 'Waiting for Gateway routing.' : draft.stale ? 'Stops changed. Calculate a new route.' : '')) + '</p>' +
-        '<div class="planner-actions"><button type="submit" class="button' + (preview ? ' secondary' : '') + '"' +
-        (draft.pending || draft.saveInput ? ' disabled' : '') + '>' + (draft.pending ? 'Calculating…' : 'Calculate route') + '</button>' +
-        (preview ? (!draft.shipment ? button(draft.saving ? 'Saving…' : draft.saveInput ? 'Retry shipment save' : 'Save shipment',
-          'save',undefined,draft.saving) : proposal) : '') + '</div></div></form>' +
+        '<div class="planner-actions">' +
+        (draft.editingShipment ? button(draft.saving ? 'Saving shipment…' : 'Save draft changes','update',undefined,draft.saving) :
+          '<button type="submit" class="button' + (preview ? ' secondary' : '') + '"' +
+          (draft.pending || draft.saveInput || draft.initialRoute || draft.saving ? ' disabled' : '') +
+          '>' + (draft.pending ? 'Calculating…' : 'Calculate route') + '</button>') +
+        (preview && !draft.editingShipment ? (!draft.shipment || draft.initialRoute ?
+          button(draft.saving ? (draft.shipment ? 'Saving route…' : 'Saving shipment…') :
+            draft.initialRoute ? 'Retry saving route' : draft.saveInput ? 'Retry shipment save' : 'Save shipment',
+          'save',undefined,draft.saving) : !draft.routeConflict ? proposal : '') : '') + '</div></div></form>' +
       (preview ? '<section aria-label="Calculated preview"><h3>Calculated preview</h3>' +
         '<strong>' + esc((route.distance_m/1000).toLocaleString(undefined,{maximumFractionDigits:1})) +
         ' km · ' + duration + ' estimated driving</strong> · ' +

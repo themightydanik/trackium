@@ -47,6 +47,7 @@
     }
     function clear(message = '', phase = 'unpaired') {
       clearRoadRoute();
+      state.lastRoadRoute = null;
       nextSnapshotAt = 0;
       state.phase = phase;
       state.pages = {
@@ -197,7 +198,7 @@
             if ([403,404].includes(error.status)) return null;
             throw error;
           });
-          if (pinned && !pinned.archived_at) details.unshift(pinned);
+          if (pinned) details.unshift(pinned);
           else if (pinnedId === fleetSelection()) fleetSelection(null);
         }
         const deviceDetails = await readBatches(
@@ -318,6 +319,7 @@
               roadRequest = null;
               roadCheckedAt = Date.now();
               state.roadRoute = result;
+              state.lastRoadRoute = result;
               change('snapshot');
             }
           }

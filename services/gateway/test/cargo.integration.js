@@ -1286,4 +1286,18 @@ test('concurrent shipment creation receipt is tenant scoped and retains a single
   assert.equal((await db.query('SELECT * FROM cargo_events WHERE shipment_id=$1',[first.id])).rowCount,1);
   await shipments.workspace(tenant,randomUUID(),first.id,'delete',{request_id:randomUUID(),expected_version:0,expected_sequence:'1'});
   await assert.rejects(shipments.create(tenant,input),{status:409});
+  const changes = await Promise.allSettled(['First edit','Second edit'].map(name =>
+    shipments.update(other,unrelated.id,{name,expected_sequence:'1'})));
+  assert.equal(changes.filter(result=>result.status==='fulfilled').length,1);
+  assert.equal(changes.find(result=>result.status==='rejected').reason.status,409);
+  await assert.rejects(shipments.update(tenant,unrelated.id,{name:'Foreign edit',expected_sequence:'2'}),{status:404});
+  await telemetry.setEnabled(other,otherDevice.id,{enabled:false});
+  await assert.rejects(shipments.change(other,unrelated.id,'active'),{status:409});
+  await telemetry.setEnabled(other,otherDevice.id,{enabled:true});
+  await shipments.change(other,unrelated.id,'active');
+  await assert.rejects(shipments.change(other,unrelated.id,'delivered'),{status:409});
+  await shipments.change(other,unrelated.id,'cancelled');
+  await assert.rejects(shipments.change(other,unrelated.id,'completed'),{status:409});
+  assert.equal((await db.query("SELECT id FROM cargo_events WHERE shipment_id=$1 AND event_type='status_changed'",
+    [unrelated.id])).rowCount,2);
 });

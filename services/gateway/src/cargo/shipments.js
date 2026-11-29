@@ -314,11 +314,16 @@ export function createShipmentService(pool) {
       });
     },
     async update(tenant, id, input) {
-      object(input, ['name', 'device_id', 'route', 'conditions']);
-      if (!Object.keys(input).length) invalid('empty update');
+      object(input, ['name', 'device_id', 'route', 'conditions', 'expected_sequence']);
+      const {expected_sequence: expected, ...changes} = input;
+      if (!Object.keys(changes).length) invalid('empty update');
+      if (expected !== undefined && (typeof expected !== 'string' || !/^\d{1,20}$/.test(expected)))
+        invalid('invalid expected event sequence');
       return transaction(pool, tenant, async (c) => {
         const s = await shipment(c, tenant, id, true);
         if (s.status !== 'draft') throw new ApiError(409, 'only draft fields can change');
+        if (expected !== undefined && String(s.event_sequence) !== expected)
+          throw new ApiError(409, 'Shipment changed. Reopen the draft before editing.');
         if (input.name !== undefined) text(input.name, 120);
         const parsed = routeAndConditions(input.route ?? s.route, input.conditions ?? s.conditions);
         const d = await boundDevice(c, tenant, input.device_id ?? s.device_id);
@@ -330,7 +335,7 @@ export function createShipmentService(pool) {
         );
         Object.assign(s, { name: input.name ?? s.name, device_id: d.id, ...parsed });
         await setCheckpoints(c, s);
-        await appendEvent(c, s, 'shipment_updated', input, 'updated:' + randomUUID());
+        await appendEvent(c, s, 'shipment_updated', changes, 'updated:' + randomUUID());
         return s;
       });
     },
