@@ -203,6 +203,16 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
     assert.deepEqual(old.payload.revision.audit.map(entry => entry.state),['proposed','approved','active','superseded']);
     assert.equal(old.payload.revision.calculation.route.distance_m,2830);
     assert.equal((await owner.call(routes + '/' + second.id)).payload.revision.audit.at(-1).state,'active');
+    await preview(owner.page);
+    assert.equal((await owner.call(routes + '/active')).payload.active_revision_id,second.id);
+    assert.equal(await owner.page.locator('.fleet-road-line').count(),1);
+    assert.equal(await owner.page.locator('.planner-preview-line').count(),1);
+    if (process.env.TRACKIUM_PLANNER_SCREENSHOTS) {
+      const {join} = require('node:path');
+      await owner.page.screenshot({path:join(process.env.TRACKIUM_PLANNER_SCREENSHOTS,'a5-edit-active.png'),fullPage:true});
+    }
+    await owner.page.getByRole('button',{name:'Return to fleet view'}).click();
+    assert.equal((await owner.call(routes + '/active')).payload.active_revision_id,second.id);
 
     if (!await historyDisclosure.evaluate(summary=>summary.parentElement.open)) await historyDisclosure.click();
     await owner.page.getByLabel('Base revision').selectOption(first.id);

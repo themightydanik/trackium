@@ -19,7 +19,7 @@ A5.2 remains open. Public Nominatim prohibits autocomplete and has a service-wid
 
 ## Evidence
 
-Chromium captures use an isolated shipment fixture and the recorded Kyiv B1 Valhalla result. The route runs from Maidan Nezalezhnosti to the area of Lybidska. No observed GPS markers were created. The browser test covers map point selection, drag invalidation, the independent save and proposal actions, an unknown save outcome and a same-key retry. The PostgreSQL test covers simultaneous requests, exact replay, changed input and tenant isolation.
+Chromium captures use an isolated shipment fixture and the recorded Kyiv B1 Valhalla result. The route runs from Maidan Nezalezhnosti to the area of Lybidska. No observed GPS markers were created. A fresh local Valhalla 3.6.3 run on the B1 Ukraine graph also returned 4.918 km and 406.171 seconds. The targeted Chromium suite passed nine tests. The PostgreSQL backup and restore drill verified migrations 001–021. The browser test covers map point selection, drag invalidation, the independent save and proposal actions, an unknown save outcome and a same-key retry. The PostgreSQL test covers simultaneous requests, exact replay, changed input and tenant isolation.
 
 | Workspace | Chromium |
 |---|---|
