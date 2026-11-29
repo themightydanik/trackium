@@ -207,7 +207,7 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
 }
 .lite-workspace #main:has(.fleet-v3) .page-heading p:empty { display: none; }
 .lite-workspace .fleet-v3 { row-gap: .55rem; }
-.fleet-v3 .fleet-map-heading {
+.lite-workspace .fleet-v3 .fleet-map-heading {
   padding: .25rem .65rem;
   background: linear-gradient(105deg, var(--visual-interactive), transparent 72%), var(--visual-section);
 }
@@ -223,7 +223,7 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
   align-self: center;
 }
 .lite-workspace .fleet-v3:not([data-fullscreen="true"]) .ux-geo { height: clamp(320px, 62dvh, 720px); }
-.fleet-v3 .fleet-context {
+.lite-workspace .fleet-v3 .fleet-context {
   background: linear-gradient(155deg, var(--visual-interactive), transparent 8rem), var(--visual-elevated);
   padding: .6rem;
   margin-block-start: 0;
@@ -293,7 +293,7 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
   .fleet-v3 .fleet-command .button { flex: 1 1 auto; }
   .fleet-v3 .fleet-context .fleet-context-actions .button { flex: 1 0 auto; max-inline-size: 100%; }
 }
-.fleet-v3 .fleet-map-heading {
+.lite-workspace .fleet-v3 .fleet-map-heading {
   background-image: repeating-linear-gradient(118deg, transparent 0 11px,
     color-mix(in srgb, var(--tc-accent) 5%, transparent) 11px 12px),
     linear-gradient(105deg, var(--visual-interactive), transparent 72%);
@@ -316,4 +316,8 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
 .fleet-v3 .planner-submit-bar [data-planner="save"]:not(:disabled) {
   background: var(--tc-accent);
   color: var(--tc-on-accent, var(--tc-canvas));
+}
+.lite-workspace .lite-map-key .pending-road::before {
+  border-block-start: 2px dashed #ae83ff;
+  background: none;
 }

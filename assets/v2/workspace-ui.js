@@ -392,7 +392,7 @@
       '</tbody></table></div>'
     );
   }
-  function map(data, picker = false, fleet) {
+  function map(data, picker = false, fleet, routeState) {
     const external = isLite() && fleet && document.documentElement.dataset.openFreeMap === 'true';
     const options = (prefix, records, name) => records.map(record =>
       '<option value="' + prefix + ':' + esc(record.id) + '">' + esc(name(record)) + '</option>').join('');
@@ -410,7 +410,8 @@
         options('device', data.devices.filter(C.reportedPosition).map(item => item.registry), item => item.label) +
         '</select><button class="button secondary" type="button" data-fit-report-map>Show on map</button></div>' : '') +
       '<div class="lite-map-key" aria-label="Map legend"><span class="planned">Planned checkpoints</span>' +
-      (fleet ? '<span class="calculated">Calculated road route</span>' : '') +
+      (fleet ? '<span class="calculated' + (['approved','proposed'].includes(routeState) ? ' pending-road' : '') +
+        '">' + (['approved','proposed'].includes(routeState) ? roadStateLabel(routeState) + ' road revision' : 'Calculated road route') + '</span>' : '') +
       '<span class="reported">Last reported positions</span></div>' +
       '<p class="map-caption">' + (external ? 'Drag or use keyboard arrows, +/− to zoom.'
         : isLite() && document.documentElement.dataset.roadTileMaxZoom
@@ -569,6 +570,8 @@
       COVERAGE_MAY_BE_INCOMPLETE:'Road network coverage may be incomplete.',
       HGV_RESTRICTIONS_MAY_BE_INCOMPLETE:'Truck restrictions may be incomplete.'
     };
+    const routeNotes = arr(calc?.warnings).filter(key => Object.hasOwn(warnings,key))
+      .map(key => '<p class="fleet-warning">' + warnings[key] + '</p>').join('');
     return '<div class="fleet-summary"><span class="badge">' + roadStateLabel(revision.state) + ' · v' + esc(revision.version) + '</span>' +
       '<span>' + (calc?.profile === 'truck' ? 'Truck' : calc?.profile === 'auto' ? 'Passenger car' : 'Profile unavailable') +
       '</span></div><dl class="fleet-estimates"><div><dt>Distance</dt><dd>' + distance +
@@ -577,7 +580,7 @@
         '<li><strong>' + (index === 0 ? 'Origin' : index === stops.length - 1 ? 'Destination' : 'Waypoint ' + index) +
         '</strong><span>' + point.latitude.toFixed(4) + ', ' + point.longitude.toFixed(4) + '</span></li>').join('') +
         '</ol></details>' : '<p role="status">Road geometry unavailable.</p>') +
-      arr(calc?.warnings).filter(key => Object.hasOwn(warnings,key)).map(key => '<p class="fleet-warning">' + warnings[key] + '</p>').join('') +
+      (routeNotes ? shipmentDisclosure('Route notes',routeNotes) : '') +
       '<details><summary>Graph provenance</summary>' + fields([
         ['Graph release', calc?.graph?.id], ['Engine version', calc?.graph?.engine_version],
         ['OSM snapshot', calc?.graph?.osm_snapshot], ['Calculated at', calc?.calculated_at]
@@ -656,7 +659,7 @@
       (view.planner ? '<p class="planner-map-note">' + (view.planner.pick == null
         ? 'Dotted circles show draft stops. Dashed violet lines show the calculated preview.'
         : 'Choose a point on the map or press Enter to use the map center.') + '</p>' : '') +
-      map(data,true,true) +
+      map(data,true,true,routeState) +
       '<div class="fleet-map-toolbar"><fieldset><legend class="sr-only">Map layers</legend>' +
       [['planned','Planned'],['calculated','Road route'],['observed','Reported GPS']].map(([key,label]) =>
         '<label><input type="checkbox" data-fleet-layer="' + key + '" ' + (layers[key] !== false ? 'checked' : '') + '>' +

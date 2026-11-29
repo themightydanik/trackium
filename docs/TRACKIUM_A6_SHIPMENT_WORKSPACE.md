@@ -25,3 +25,12 @@ The browser stores only the selected shipment UUID in per-tab session storage sc
 ## Evidence
 
 Screenshots and tests use isolated UI fixtures. The local tests cover workspace layout, route layers, opening details, create/edit workflows and session-scoped reload. Live Geoapify, Production, and physical Android are outside this UI acceptance run. There is no migration. Rolling back the application assets restores the previous workspace and leaves Cargo and B3 records available.
+
+| Scenario | Chromium screenshots |
+|---|---|
+| Existing shipment and road restored after reload | [Desktop 1440 Light](maps-a6/restored-1440-light.webp) · [Laptop 1280 Dark](maps-a6/restored-1280-dark.webp) · [1024 Light](maps-a6/restored-1024-light.webp) · [390 Dark](maps-a6/restored-390-dark.webp) · [320 Light](maps-a6/restored-320-light.webp) |
+| Create shipment and calculate | [1440 Light](maps-a6/create-1440-light.webp) · [1440 Dark](maps-a6/create-1440-dark.webp) · [390 Dark](maps-a6/create-390-dark.webp) · [320 Light](maps-a6/create-320-light.webp) · [Saved Draft](maps-a6/saved-draft.webp) |
+| Inspect or edit | [Shipment details](maps-a6/shipment-details.webp) · [Desktop edit](maps-a6/edit-route-dark.webp) · [Mobile edit](maps-a6/edit-route-mobile.webp) |
+| Empty and failure modes | [Empty Fleet Explorer](maps-a6/empty-fleet.webp) · [Basemap fallback](maps-a6/basemap-fallback.webp) · [Road API failure](maps-a6/route-error.webp) |
+
+The browser reload test exercises Active, Approved and Proposed geometry at five widths, an authorized selection outside the loaded manifest, and a different session. It checks that the road retains both geometry legs, controls follow the map, a usable section of the canvas is visible and text at 200% does not overflow. Direct OpenFreeMap acceptance timed out in the renderer readiness check on both A6 and an unmodified `main` checkout. Local-vector and provider-failure tests exercise fallback separately.

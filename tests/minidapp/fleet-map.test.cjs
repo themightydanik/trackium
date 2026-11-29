@@ -368,14 +368,24 @@ test('reload restores only the authorized selected shipment and its stored road 
         await page.locator('.fleet-manifest-list button').first().click();
         const road = page.locator('.fleet-road-line');
         await road.waitFor({state:'attached'});
+        if (width === 1280) {
+          source.pinnedShipment = fleet[0];
+          source.fleet = [];
+        }
         await page.reload();
         await road.waitFor({state:'attached'});
         const stateName = state[0].toUpperCase()+state.slice(1);
         await page.getByText(stateName+' · v2',{exact:true}).first().waitFor();
         assert.equal((await road.getAttribute('d')).split('M').length-1,2);
         assert.equal(await page.getByRole('button',{name:'Go to Kyiv — Zhytomyr'}).count(),0);
-        assert.ok(await page.evaluate(() => document.querySelector('#workspace-map')
-          .compareDocumentPosition(document.querySelector('#map-selection')) & Node.DOCUMENT_POSITION_FOLLOWING));
+        await page.evaluate(() => scrollTo(0,0));
+        assert.ok(await page.evaluate(() => {
+          const map = document.querySelector('#workspace-map');
+          const follow = selector => map.compareDocumentPosition(document.querySelector(selector)) & Node.DOCUMENT_POSITION_FOLLOWING;
+          const bounds = map.getBoundingClientRect();
+          return follow('#map-selection') && follow('[data-fleet-layer]') &&
+            Math.min(innerHeight,bounds.bottom)-Math.max(0,bounds.top) >= 180;
+        }));
         if (process.env.TRACKIUM_A6_SCREENSHOTS) {
           await page.getByRole('button',{name:'Fit shipment'}).click();
           await page.screenshot({path:join(process.env.TRACKIUM_A6_SCREENSHOTS,'restored-'+width+'-'+theme+'.png'),fullPage:true});
