@@ -239,6 +239,16 @@ test('new shipment workspace confirms map points and safely replays a lost save'
         await page.getByLabel('Shipment name',{exact:true}).fill('Kyiv workspace test');
         await page.getByLabel('Device',{exact:true}).selectOption(fixture.registry.id);
         await page.getByText(/Address search is unavailable/).waitFor();
+        // Expand the tallest optional section: all inspector content must stay
+        // in normal page flow, not inside a viewport-height scroll container.
+        await page.locator('#fleet-inspector-body').getByText('Cargo conditions',{exact:true}).click();
+        assert.ok(await page.evaluate(() => {
+          const inspector = document.querySelector('#fleet-inspector-body');
+          const style = getComputedStyle(inspector);
+          return style.overflowY === 'visible' &&
+            inspector.scrollHeight <= inspector.clientHeight + 2 &&
+            document.documentElement.scrollHeight > innerHeight;
+        }), 'Expanded new-shipment inspector must grow with the scrolling page');
         for (const [label,center] of [['Origin',[50.4504,30.5236]],['Destination',[50.4147,30.5246]]]) {
           await page.getByRole('group',{name:label}).getByRole('button',{name:'Pick on map'}).click();
           await page.evaluate(center=>window.a5map.setView(center,13,{animate:false}),center);
