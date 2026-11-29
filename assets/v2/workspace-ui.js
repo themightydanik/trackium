@@ -315,6 +315,46 @@
         : '')
     );
   }
+  function statusOptions(shipment,state) {
+    if (shipment.archived_at || !root.TrackiumRoutePlanner.allowed(state.session)) return [];
+    if (shipment.status === 'draft') {
+      const device = state.data.devices.find(row=>row.registry.id === shipment.device_id);
+      return shipment.device_id && device?.registry.enabled !== false && device?.status?.enabled !== false
+        ? ['active','cancelled'] : ['cancelled'];
+    }
+    if (shipment.status === 'active') return shipment.checkpoints?.length &&
+      shipment.checkpoints.every(stop=>stop.visited_at) ? ['delivered','cancelled'] : ['cancelled'];
+    return shipment.status === 'delivered' ? ['completed'] : [];
+  }
+
+  function shipmentStatus(shipment,state) {
+    const choices = statusOptions(shipment,state);
+    const labels = {draft:'Draft',active:'Active',delivered:'Delivered',completed:'Completed',cancelled:'Cancelled'};
+    const verbs = {active:'Activate',delivered:'Mark delivered',completed:'Complete shipment',cancelled:'Cancel shipment'};
+    const status = labels[shipment.status] || shipment.status;
+    if (!choices.length) return badge(status);
+    const pending = state.shipmentTransitions?.has(shipment.id);
+    return '<select class="shipment-status badge" data-shipment-status="' + esc(shipment.id) +
+      '" aria-label="Shipment status for ' + esc(shipment.name) + '"' + (pending ? ' disabled aria-busy="true"' : '') +
+      '><option value="">' + (pending ? 'Updating…' : esc(status)) + '</option>' +
+      choices.map(key=>'<option value="' + key + '">' + verbs[key] + '</option>').join('') + '</select>';
+  }
+
+  function registryCard(shipment,state) {
+    const device = state.data.devices.find(row=>row.registry.id === shipment.device_id);
+    const stops = arr(shipment.checkpoints?.length ? shipment.checkpoints : shipment.route);
+    const revision = state.roadRoute?.id === shipment.id ?
+      state.roadRoute.displayRevision ?? state.roadRoute.revision : null;
+    return '<article class="panel server-content server-shipment shipment-registry-record" data-view-key="shipment:' +
+      esc(shipment.id) + '"><div class="server-shipment-heading"><span class="ops-glyph">' + glyph('shipments') +
+      '</span><h2>' + esc(shipment.name) + '</h2>' + badge(shipment.status) +
+      (shipment.archived_at ? badge('Archived') : '') + '</div><p>' + esc(device?.registry.label || 'Device outside this page') +
+      '</p>' + (stops.length ? '<p>' + esc(stops[0].name) + ' → ' + esc(stops.at(-1).name) + '</p>' : '') +
+      '<p><small>' + (shipment.created_at ? 'Created ' + date(shipment.created_at) : '') +
+      (shipment.updated_at ? ' · Updated ' + date(shipment.updated_at) : '') + '</small></p>' +
+      (revision ? '<p>' + esc(roadStateLabel(revision.state)) + ' road route · v' + esc(revision.version) + '</p>' : '') +
+      action('Open on Fleet Map','map-entry',shipment.id) + '</article>';
+  }
   function shipmentCard(s, state) {
     const data = state.data,
       device = data.devices.find((d) => d.registry.id === s.device_id);
@@ -554,7 +594,7 @@
       loading:'Loading road route…', unavailable:'Road route information is unavailable.',
       pending:'Route revisions exist. No route is active.',
       changed:'Route changed while loading. Checking again on the next refresh.',
-      none:'No active road route.'
+      none:'No saved road route'
     };
     const revision = road?.displayRevision ?? road?.revision;
     if (!revision) return '<p role="status">' + entries[road?.status || 'loading'] + '</p>' +
@@ -674,10 +714,10 @@
       '<select class="text-input" id="fleet-filter">' + statuses.map(key => '<option value="' + key + '"' +
         (filter === key ? ' selected' : '') + '>' + (key === 'all' ? 'All shipment statuses' : C.label(key)) + '</option>').join('') + '</select>' +
       '<div class="fleet-manifest-list">' + (list.length ? list.map(s =>
-        '<button type="button" data-view-key="fleet:' + esc(s.id) + '" data-fleet-shipment="' + esc(s.id) + '" aria-pressed="' +
+        '<div class="fleet-shipment-row" data-view-key="fleet:' + esc(s.id) + '"><button type="button" data-fleet-shipment="' + esc(s.id) + '" aria-pressed="' +
         String(s === selected) + '"><span><strong>' + esc(s.name) + '</strong><small>' +
-        esc(devices.get(s.device_id)?.registry.label || 'Device not on this page') + '</small></span><span class="badge">' +
-        esc(C.label(s.status)) + '</span></button>').join('') : '<p>' +
+        esc(devices.get(s.device_id)?.registry.label || 'Device not on this page') + '</small></span></button>' +
+        shipmentStatus(s,state) + '</div>').join('') : '<p>' +
         (data.shipments.length ? 'No shipments match these filters.' : 'No shipments on this page.') + '</p>') + '</div>' +
       C.pagination('shipments',state) + '</aside>';
     return '<div class="fleet-map-workspace fleet-v3" id="fleet-v3"' +
@@ -689,7 +729,7 @@
       explorer + canvas +
       '<section class="fleet-context" id="fleet-inspector" aria-label="Shipment context">' +
       '<header><div><h2>' + (selected ? esc(selected.name) : 'Shipment Inspector') + '</h2>' +
-      (selected ? '<span class="badge">' + esc(C.label(selected.status)) + '</span>' : '') +
+      (selected ? shipmentStatus(selected,state) : '') +
       '</div><button type="button" class="button secondary fleet-sheet-toggle" data-fleet-panel="inspector" ' +
       'aria-controls="fleet-inspector-body" aria-expanded="' + (view.fleetInspector ?? !matchMedia('(max-width: 1000px)').matches) +
       '">Details</button></header><div id="fleet-inspector-body">' +
@@ -700,7 +740,10 @@
           '<button type="button" class="button" data-planner="' +
           (C.roadGeometry(road?.revision) ? 'active' : 'import') + '">Edit route</button>' : '') +
         '<button class="button secondary" type="button" data-fleet-fit>Fit shipment</button>' +
-        action('Shipment details','view-shipment',selected.id) + '</div>' : '') +
+        action('Shipment details','view-shipment',selected.id) +
+        (selected.status === 'draft' && !selected.archived_at && planner.allowed(state.session) ?
+          '<button type="button" class="button secondary" data-planner="edit-shipment">Edit draft</button>' : '') +
+        shipmentWorkspaceActions(selected,state) + '</div>' : '') +
       '<div class="fleet-route-summary"><h3>Calculated road route</h3>' + fleetRoute(road,selected,state.session.customer) +
       '</div>' + (selected ? shipmentDisclosure('Planned checkpoints',
         checkpointList(arr(selected.checkpoints?.length ? selected.checkpoints : selected.route))) : '') +
@@ -811,10 +854,11 @@
           ['working','draft','completed','cancelled','archived','all'].map(key =>
             '<option value="' + key + '"' + ((view.workspaceFilter || 'working') === key ? ' selected' : '') +
             '>' + C.label(key) + '</option>').join('') + '</select>' : '') +
-        action('Create shipment', 'create', '', !can('shipments')) +
+        (isLite() ? (root.TrackiumRoutePlanner.allowed(state.session) ? action('Create shipment','create-on-map') : '') :
+          action('Create shipment', 'create', '', !can('shipments'))) +
         '</div><div class="' + (isLite() ? 'freight-manifest' : 'ux-card-grid') + '">' +
         selected(d.shipments, view, 'name')
-          .map((s) => shipmentCard(s, state))
+          .map(s => isLite() ? registryCard(s,state) : shipmentCard(s,state))
           .join('') +
         '</div>' +
         (d.shipments.filter((s) => matches(s, view)).length
@@ -1387,6 +1431,7 @@
     deviceDiagnostics,
     deviceLabHistory,
     deviceHistory,
+    statusOptions,
     createForm,
     route,
     observation

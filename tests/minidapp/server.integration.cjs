@@ -116,7 +116,7 @@ test(
       authHeaders.push(Boolean(r.headers().authorization));
     });
     async function pair(client, scopes) {
-      await client.goto(origin + '/app/#settings');
+      await client.goto(origin + '/app/core#settings');
       await client.locator('#pair-tenant').fill(owner.tenant_id);
       await client.getByRole('button', { name: 'Create one-use challenge' }).click();
       await client.waitForSelector('#pair-challenge');
@@ -287,7 +287,6 @@ test(
         name: 'Geographic routes and last reported positions'
       })
       .waitFor();
-    await page.locator('.fleet-directory summary').click();
     assert.match(await page.locator('#main').innerText(), /30.52/);
     await page.setViewportSize({ width: 390, height: 844 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -670,7 +669,7 @@ test('Managed customer lifecycle through the operator CLI, Gateway and Lite', { 
     if (request.headers().authorization) leaked.push(request.url());
   });
   async function challenge(page, tenant) {
-    await page.goto(origin + '/app/#settings');
+    await page.goto(origin + '/app/core#settings');
     await page.locator('#pair-tenant').fill(tenant);
     await page.getByRole('button', { name: 'Create one-use challenge' }).click();
     return page.locator('#pair-challenge').innerText();
@@ -914,43 +913,57 @@ test('New customer registers, adds a company and creates a shipment visible on t
   assert.equal((await createDevice).status(),201);
   await page.getByText('Saved.',{exact:true}).waitFor();
   await page.locator('#navigation a[href="#shipments"]').click();
-  const makeDraft = async name => {
-    await page.getByRole('button',{name:'Create shipment',exact:true}).click();
-    await page.locator('#server-shipment-form [name=name]').fill(name);
-    for (const [index, coords] of [[0,['Kyiv','50.4504','30.5236']],[1,['Lybidska','50.4147','30.5246']]]) {
-      for (const [field,value] of ['name','latitude','longitude'].map((key,i)=>[key,coords[i]]))
-        await page.locator('[data-route-stop]').nth(index).locator('[data-route-field='+field+']').fill(value);
-    }
-    await page.getByRole('button',{name:'Save draft on Gateway'}).click();
+  const createDraft = async name => {
+    const result = await page.evaluate(async name => {
+      const headers = {'X-Trackium-Client':'cargo-v2','Content-Type':'application/json'};
+      const session = await fetch('/v1/account/session',{headers}).then(res=>res.json());
+      headers['X-CSRF-Token'] = session.csrf;
+      const devices = await fetch('/v1/devices',{headers}).then(res=>res.json());
+      const created = await fetch('/v1/shipments',{method:'POST',headers,body:JSON.stringify({
+        name,device_id:devices.devices[0].id,
+        route:[{name:'Kyiv',latitude:50.4504,longitude:30.5236},{name:'Lybidska',latitude:50.4147,longitude:30.5246}],
+        conditions:{temperature_min_c:2,temperature_max_c:8}
+      })});
+      return {status:created.status,body:await created.json()};
+    },name);
+    assert.equal(result.status,201);
+    return result.body;
+  };
+  const registry = async (name,filter='working') => {
+    await page.evaluate(()=>location.hash='shipments');
+    await page.locator('#shipment-workspace-filter').selectOption(filter);
     const card = page.locator('.server-shipment').filter({hasText:name});
     await card.waitFor();
     return card;
   };
-  const draft = await makeDraft('Disposable A4 draft');
-  await page.locator('#navigation a[href="#map"]').click();
-  await page.locator('.fleet-manifest-list button').getByText('Disposable A4 draft').waitFor();
-  await page.locator('#navigation a[href="#shipments"]').click();
-  await draft.getByText('Manage shipment',{exact:true}).click();
-  await draft.getByRole('button',{name:'Delete shipment'}).click();
+  const inspector = page.locator('#fleet-inspector');
+  const openShipment = async card => {
+    await card.getByRole('button',{name:'Open on Fleet Map'}).click();
+    await inspector.locator('[data-server-action="view-shipment"]').waitFor();
+  };
+  const draft = await createDraft('Disposable A4 draft');
+  await openShipment(await registry(draft.name));
+  await inspector.getByText('Manage shipment',{exact:true}).click();
+  await inspector.getByRole('button',{name:'Delete shipment'}).click();
   await capture('a4-delete-dialog');
   await page.getByRole('button',{name:'Confirm delete',exact:true}).click();
-  await draft.waitFor({state:'detached'});
-  const cancelled = await makeDraft('Disposable A4 history');
-  await cancelled.getByRole('button',{name:'Cancel',exact:true}).click();
+  await page.getByRole('heading',{name:draft.name,exact:true}).waitFor({state:'detached'});
+  const cancelled = await createDraft('Disposable A4 history');
+  await registry(cancelled.name);
+  await openShipment(page.locator('.server-shipment').filter({hasText:cancelled.name}));
+  await inspector.getByRole('combobox',{name:'Shipment status for '+cancelled.name}).selectOption('cancelled');
   await page.getByRole('button',{name:'Confirm cancellation'}).click();
-  await cancelled.waitFor({state:'detached'});
-  await page.locator('#shipment-workspace-filter').selectOption('cancelled');
-  await cancelled.getByText('Manage shipment',{exact:true}).click();
-  await cancelled.getByRole('button',{name:'Archive shipment'}).click();
+  await openShipment(await registry(cancelled.name,'cancelled'));
+  await inspector.getByText('Manage shipment',{exact:true}).click();
+  await inspector.getByRole('button',{name:'Archive shipment'}).click();
   await page.getByRole('button',{name:'Confirm archive',exact:true}).click();
-  await cancelled.waitFor({state:'detached'});
-  await page.locator('#shipment-workspace-filter').selectOption('archived');
-  await cancelled.waitFor();
+  const archivedCard = await registry(cancelled.name,'archived');
   await capture('a4-archived-list');
-  await cancelled.getByText('Manage shipment',{exact:true}).click();
-  await cancelled.getByRole('button',{name:'Restore from archive'}).click();
+  await openShipment(archivedCard);
+  await inspector.getByText('Manage shipment',{exact:true}).click();
+  await inspector.getByRole('button',{name:'Restore from archive'}).click();
   await page.getByRole('button',{name:'Confirm restore',exact:true}).click();
-  await cancelled.waitFor({state:'detached'});
+  await page.getByRole('heading',{name:cancelled.name,exact:true}).waitFor({state:'detached'});
   const {rows:workspaceAudit} = await db.query(
     "SELECT a.action,s.status,s.deleted_at,s.archived_at FROM cargo_shipment_workspace_audit a JOIN cargo_shipments s ON s.id=a.shipment_id ORDER BY a.occurred_at");
   assert.deepEqual(workspaceAudit.map(row=>row.action),['delete','archive','restore']);
@@ -994,17 +1007,8 @@ test('New customer registers, adds a company and creates a shipment visible on t
   await assert.rejects(shipmentService.workspace(actor.tenant_id,actor.actor_account_id,protectedDraft.id,'delete',
     {request_id:randomUUID(),expected_version:0,expected_sequence:String(protectedDraft.event_sequence)}),{status:409});
   await shipmentService.change(actor.tenant_id,protectedDraft.id,'cancelled');
-  await page.locator('#shipment-workspace-filter').selectOption('working');
-  await page.getByRole('button', {name:'Create shipment',exact:true}).click();
-  await page.locator('#server-shipment-form [name=name]').fill('Northline pilot cargo');
-  for (const [index, stop] of [['Wrocław','51.11','17.04'],['Kyiv','50.45','30.52']].entries()) {
-    const form = page.locator('[data-route-stop]').nth(index);
-    for (const [field, value] of ['name','latitude','longitude'].map((field,i) => [field,stop[i]])) {
-      await form.locator('[data-route-field=' + field + ']').fill(value);
-    }
-  }
-  await page.getByRole('button', {name:'Save draft on Gateway'}).click();
-  await page.getByText('Northline pilot cargo',{exact:true}).first().waitFor();
+  await createDraft('Northline pilot cargo');
+  await registry('Northline pilot cargo');
   await capture('03-shipments');
   const {rows:[shipment]} = await db.query("SELECT tenant_id,id FROM cargo_shipments WHERE name='Northline pilot cargo'");
   const {rows:[member]} = await db.query("SELECT account_id FROM customer_members WHERE tenant_id=$1 AND role='owner'",
@@ -1037,8 +1041,7 @@ test('New customer registers, adds a company and creates a shipment visible on t
   await page.locator('.fleet-road-line').waitFor();
   assert.equal(await page.locator('.ux-device-position').count(),0);
   await capture('04-map');
-  await page.locator('#navigation a[href="#shipments"]').click();
-  await page.getByRole('button', { name:'Activate', exact:true }).click();
+  await inspector.getByRole('combobox',{name:'Shipment status for Northline pilot cargo'}).selectOption('active');
   await until(async () => (await db.query("SELECT 1 FROM cargo_events WHERE event_type='status_changed' AND shipment_id=$1",[shipment.id])).rowCount === 1);
   const { createIntegritas } = await import('../../services/gateway/src/proofs/integritas.js');
   const integritas = createIntegritas(db);
@@ -1131,7 +1134,7 @@ test('Closed demo preserves its login through promotion and enrolls a tracker fr
   await page.evaluate(() => { location.hash = 'shipments'; });
   await page.getByRole('heading',{name:'Shipments',exact:true}).waitFor();
   await page.getByText('Demo · chilled cargo',{exact:true}).waitFor();
-  assert.ok(await page.getByRole('button',{name:'Create shipment',exact:true}).isDisabled());
+  assert.equal(await page.getByRole('button',{name:'Create shipment',exact:true}).count(),0);
   await page.locator('#navigation a[href="#map"]').click();
   await page.locator('.ux-route-stop').first().waitFor();
   assert.equal(await page.locator('.ux-device-position').count(),0);

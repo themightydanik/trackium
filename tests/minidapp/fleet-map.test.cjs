@@ -196,7 +196,7 @@ test('Fleet Map distinguishes missing, pending, unavailable and malformed geomet
   await start();
   try {
     for (const [override,message] of [
-      [{},'No active road route.'],
+      [{},'No saved road route'],
       [{proposed:true},'Route revisions exist. No route is active.'],
       [{roadError:503},'Road route information is unavailable.'],
       [{road:{...revision, calculation:{...revision.calculation,route:{legs:[]}}}},'Road geometry unavailable.']

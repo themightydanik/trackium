@@ -49,6 +49,49 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
     assert.equal((await owner.call('/v1/account/company',{name:'Disposable dispatcher planning'})).status,200);
     const device = await owner.call('/v1/account/device',{label:'Unbound planning fixture'});
     assert.equal(device.status,201);
+    await owner.page.reload();
+    await owner.page.evaluate(()=>location.hash='shipments');
+    await owner.page.getByRole('button',{name:'Create shipment',exact:true}).click();
+    await owner.page.getByLabel('Shipment name',{exact:true}).fill('A6.2 durable creation');
+    await owner.page.getByLabel('Device',{exact:true}).selectOption(device.payload.id);
+    for (const [role,latitude,longitude] of [['Origin','48','11.001'],['Destination','48','11.039']]) {
+      const stop = owner.page.getByRole('group',{name:role,exact:true});
+      await stop.getByText('Enter coordinates',{exact:true}).click();
+      await stop.getByRole('textbox',{name:role+' latitude'}).fill(latitude);
+      await stop.getByRole('textbox',{name:role+' longitude'}).fill(longitude);
+    }
+    await owner.page.getByRole('button',{name:'Calculate route'}).click();
+    await owner.page.getByRole('region',{name:'Calculated preview'}).waitFor();
+    const createdResponse = owner.page.waitForResponse(res=>new URL(res.url()).pathname==='/v1/shipments' &&
+      res.request().method()==='POST');
+    await owner.page.getByRole('button',{name:'Save shipment',exact:true}).click();
+    const created = await (await createdResponse).json();
+    await owner.page.getByText('Shipment and route saved',{exact:true}).waitFor();
+    const firstPath = '/v1/shipments/'+created.id;
+    const initial = (await owner.call(firstPath+'/road-routes')).payload;
+    assert.equal(created.status,'draft');
+    assert.equal(initial.generation,1);
+    assert.equal(initial.active_revision_id,null);
+    assert.equal(initial.revisions[0].state,'proposed');
+    const stored = (await owner.call(firstPath+'/road-routes/'+initial.revisions[0].id)).payload.revision;
+    await owner.page.reload();
+    const inspector = owner.page.locator('#fleet-inspector');
+    await inspector.getByRole('heading',{name:created.name,exact:true}).waitFor();
+    await inspector.locator('.fleet-summary').getByText('Proposed · v1',{exact:true}).waitFor();
+    await owner.page.locator('.fleet-road-line').waitFor({state:'attached'});
+    assert.equal(await owner.page.locator('.fleet-road-line').getAttribute('stroke-dasharray'),'4 8');
+    assert.equal(stored.calculation.graph.id,process.env.ROUTING_GRAPH_RELEASE_ID);
+    assert.equal(stored.calculation.route.distance_m,2830);
+    assert.equal(await owner.page.locator('.ux-device-position').count(),0);
+    const picker = inspector.getByRole('combobox',{name:'Shipment status for '+created.name});
+    await picker.focus();
+    await picker.selectOption('active');
+    await picker.locator('option[value=""]').getByText('Active',{exact:true}).waitFor({state:'attached'});
+    const changed = (await owner.call(firstPath+'/events')).payload.events;
+    assert.equal(changed.filter(event=>event.event_type==='status_changed').length,1);
+    await picker.selectOption('cancelled');
+    await owner.page.getByRole('button',{name:'Confirm cancellation',exact:true}).click();
+    await inspector.getByText('Cancelled',{exact:true}).waitFor();
     const shipment = await owner.call('/v1/shipments',{
       name:'Road planner acceptance',device_id:device.payload.id,
       route:[{name:'Origin',latitude:48,longitude:11.001},{name:'Destination',latitude:48,longitude:11.039}],

@@ -222,8 +222,9 @@ test('new shipment workspace confirms map points and safely replays a lost save'
   await start(undefined,null,regional ? {directory:regional,release:'20261124-kyiv-zhytomyr-lviv-rzeszow-z13'} : null,{},Boolean(regional));
   try {
     for (const [width,theme] of [[1440,'light'],[390,'dark'],[320,'light']]) {
-      const list = [], saves = [];
-      const source = {customer:true,fleet:list,physicalLocation:null,init:mapInit,calculate: input => ({
+      const list = [], saves = [], routeWrites = [];
+      let stored;
+      const source = {customer:true,sessionId:'a62-session',fleet:list,physicalLocation:null,init:mapInit,calculate: input => ({
         body:normalizeRoute(raw,parseCalculation(input),
           {id:'44850cd34dc802e77101349be1d44df3f0641c7f5856aed3eeb188d2aedc40f6',
             engine_version:'3.6.3',osm_snapshot:'2026-11-24'},'2026-11-28T00:00:00.000Z')
@@ -231,11 +232,28 @@ test('new shipment workspace confirms map points and safely replays a lost save'
         saves.push(input);
         if (!list.length) list.push({...fixture.shipment,...input,status:'draft',checkpoints:input.route});
         return {shipment:list[0],abort:width===1440 && saves.length===1};
+      },lifecycle(path,method,input) {
+        if (method==='POST') {
+          routeWrites.push(input);
+          const calculation = source.calculate(input.calculation).body;
+          stored ||= {id:'initial-route',state:'proposed',version:1,calculation,
+            stops:[input.calculation.origin,...input.calculation.waypoints,input.calculation.destination]};
+          if (width===1440 && routeWrites.length===1) return {abort:true};
+        }
+        const head = {generation:stored?1:0,active_revision_id:null};
+        return {body:path.endsWith('/active') ? {...head,revision:null} :
+          method==='GET' && path.endsWith('/road-routes') ? {...head,revisions:stored?[stored]:[]} : {...head,revision:stored}};
       }};
       const {page,context} = await fixturePage(width,theme,source);
       try {
-        await openFleetExplorer(page);
-        await page.getByRole('button',{name:'+ New shipment',exact:true}).click();
+        if (width===1440) {
+          await page.evaluate(()=>location.hash='shipments');
+          await page.getByRole('button',{name:'Create shipment',exact:true}).click();
+          assert.equal(await page.locator('#server-shipment-form').count(),0);
+        } else {
+          await openFleetExplorer(page);
+          await page.getByRole('button',{name:'+ New shipment',exact:true}).click();
+        }
         await page.getByLabel('Shipment name',{exact:true}).fill('Kyiv workspace test');
         await page.getByLabel('Device',{exact:true}).selectOption(fixture.registry.id);
         await page.getByText(/Address search is unavailable/).waitFor();
@@ -288,8 +306,25 @@ test('new shipment workspace confirms map points and safely replays a lost save'
           await page.getByText(/status is uncertain/).waitFor();
           await page.getByRole('button',{name:'Retry shipment save'}).click();
         }
-        await page.getByText('Shipment saved as Draft.',{exact:true}).waitFor();
-        await page.getByRole('button',{name:'Save route proposal',exact:true}).waitFor();
+        if (width===1440) {
+          await page.getByText('Shipment saved. Route proposal needs attention.',{exact:true}).waitFor();
+          await page.getByRole('button',{name:'Retry saving route'}).click();
+          assert.equal(routeWrites.length,2);
+          assert.deepEqual(routeWrites[0],routeWrites[1]);
+        }
+        await page.getByText('Shipment and route saved',{exact:true}).waitFor();
+        await page.locator('.fleet-road-line').waitFor({state:'attached'});
+        assert.ok(await page.evaluate(route=>TrackiumComponents.routeGeometry(route)[0].length > 2,stored));
+        await page.reload();
+        await page.locator('.fleet-road-line').waitFor({state:'attached'});
+        await page.getByText('Proposed · v1',{exact:true}).first().waitFor();
+        assert.equal(await page.locator('.fleet-road-line').getAttribute('stroke-dasharray'),'4 8');
+        if (width===1440) {
+          await page.evaluate(()=>location.hash='shipments');
+          await page.getByRole('button',{name:'Open on Fleet Map',exact:true}).click();
+          await page.locator('#fleet-inspector').getByRole('heading',{name:'Kyiv workspace test'}).waitFor();
+          await page.locator('.fleet-road-line').waitFor({state:'attached'});
+        }
         if (process.env.TRACKIUM_PLANNER_SCREENSHOTS && width===1440)
           await page.screenshot({path:join(process.env.TRACKIUM_PLANNER_SCREENSHOTS,'a5-created-draft.png'),fullPage:true});
         assert.equal(list.length,1);

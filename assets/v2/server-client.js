@@ -197,7 +197,7 @@
             if ([403,404].includes(error.status)) return null;
             throw error;
           });
-          if (pinned && !pinned.archived_at) details.unshift(pinned);
+          if (pinned) details.unshift(pinned);
           else if (pinnedId === fleetSelection()) fleetSelection(null);
         }
         const deviceDetails = await readBatches(
