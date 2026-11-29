@@ -1,8 +1,9 @@
 import { timingSafeEqual } from 'node:crypto';
-import { ApiError, object, text, uuid } from '../telemetry/schema.js';
+import { ApiError, invalid, object, text, uuid } from '../telemetry/schema.js';
 import { reply, body, query } from '../telemetry/api.js';
-import { authorizeAssignmentOperation, confineFieldSession } from './authorization.js';
+import { authorizeAssignmentOperation, authorizeShipmentOperations, confineFieldSession } from './authorization.js';
 import { createAssignments } from './assignments.js';
+import { createShipmentOperations, parseOperationalCommand } from './operations.js';
 import { MAX_BODY, parseCalculation } from '../routing/contract.js';
 function requireEmptyRequestBody(req) {
   const contentLength = req.headers['content-length'];
@@ -36,6 +37,7 @@ export function createCargoApi({
   logger = console
 }) {
   const assignments = createAssignments(pool);
+  const operations = createShipmentOperations(pool);
   const authenticate =
     suppliedAuthenticate ??
     (async (req) =>
@@ -206,6 +208,22 @@ export function createCargoApi({
           }
         }
         throw new ApiError(405, 'method not allowed');
+      }
+      const operational = /^\/v1\/shipments\/([^/]+)\/operations$/.exec(path);
+      if (operational) {
+        authorizeShipmentOperations(identity, req.method, config.shipmentOperationsEnabled,
+          Boolean(req.headers.authorization));
+        const shipmentId = uuid(operational[1]);
+        if (req.method === 'GET') {
+          const {limit} = query(url, ['after','limit']);
+          const after = url.searchParams.get('after') ?? '0';
+          if (!/^\d{1,10}$/.test(after) || Number(after) > 2147483647)
+            invalid('invalid operational cursor');
+          return reply(res, 200, await operations.read(identity, shipmentId, Number(after), limit));
+        }
+        const command = parseOperationalCommand((await body(req,4096)).input);
+        const result = await operations.submit(identity, shipmentId, command);
+        return reply(res, result.replayed ? 200 : 201, result);
       }
       if (identity.customer && !identity.role && path !== '/v1/session')
         throw new ApiError(403, 'Choose a company first');

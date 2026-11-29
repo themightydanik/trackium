@@ -23,7 +23,7 @@ export function confineFieldSession(identity, path, method) {
   throw new ApiError(404, 'not found');
 }
 
-export async function lockAssignmentPrincipal(db, identity) {
+export async function lockCustomerPrincipal(db, identity) {
   const { rows: [membership] } = await db.query(
     `SELECT m.assignment_epoch FROM customer_sessions s JOIN customer_members m
        ON m.account_id=s.account_id AND m.tenant_id=s.tenant_id
@@ -34,4 +34,17 @@ export async function lockAssignmentPrincipal(db, identity) {
     [identity.id, identity.tenant_id, identity.account_id, identity.role]);
   if (!membership) throw new ApiError(404, 'not found');
   return membership;
+}
+
+export function authorizeShipmentOperations(identity, method, enabled, hasBearer) {
+  if (!enabled || hasBearer || identity.demo || identity.kind !== 'session' ||
+      !identity.customer || !identity.tenant_id || !identity.account_id ||
+      !['owner','admin','dispatcher'].includes(identity.role))
+    throw new ApiError(404, 'not found');
+  if (!['GET','POST'].includes(method)) throw new ApiError(405, 'method not allowed');
+}
+
+export function authorizeOperationalDecision(identity) {
+  if (!['owner','admin'].includes(identity.role))
+    throw new ApiError(403, 'Operational review permission required');
 }
