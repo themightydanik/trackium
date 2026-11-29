@@ -31,6 +31,8 @@ test('address search failure and unconfigured modes preserve map picking at desk
         await origin.getByRole('button',{name:'Pick on map'}).click();
         await page.locator('#workspace-map').press('Enter');
         await origin.getByText('Location set',{exact:true}).waitFor();
+        // A typed but unresolved address must not be shown as the identity of a map-picked point.
+        assert.equal(await origin.locator('[data-planner-name]').inputValue(),'');
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
         assert.deepEqual(source.errors || [],[]);
       } finally { await context.close(); }
