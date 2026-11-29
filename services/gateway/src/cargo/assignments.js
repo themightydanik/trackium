@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ApiError, invalid, object, timestamp, uuid } from '../telemetry/schema.js';
-import { lockAssignmentPrincipal } from './authorization.js';
+import { lockCustomerPrincipal } from './authorization.js';
 import { transaction } from './shared.js';
 
 const missing = () => new ApiError(404, 'not found');
@@ -9,7 +9,7 @@ const visibleShipment = 's.archived_at IS NULL AND s.deleted_at IS NULL';
 
 export function createAssignments(pool) {
   const scoped = (identity, work) => transaction(pool, identity.tenant_id, async db =>
-    work(db, await lockAssignmentPrincipal(db, identity)));
+    work(db, await lockCustomerPrincipal(db, identity)));
 
   return {
     read(identity, { id = null, cursor = null, limit = 50 } = {}) {
