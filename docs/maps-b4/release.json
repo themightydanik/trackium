@@ -1,0 +1,47 @@
+{
+  "source": {
+    "coverage": "ua-kyiv-zhytomyr-b4",
+    "source": {
+      "file": "ukraine.osm.pbf",
+      "url": "https://download.geofabrik.de/europe/ukraine/ukraine-261124.osm.pbf",
+      "snapshot": "2026-11-24",
+      "sha256": "f0152372d34100e554308439448765cf7d2ed3ddeef00c8a93ed97944bac4e7e",
+      "bytes": 885655410
+    },
+    "relations": {
+      "UA-30": "r421866",
+      "UA-32": "r71248",
+      "UA-18": "r71245"
+    },
+    "buffer_m": 5000,
+    "projection": "EPSG:32636",
+    "osmium": "osmium version 1.18.0",
+    "coverage_sha256": "1404506407dd3834b298bcef8dc163f9f105ba07721d5ee48df317e92395c9a7",
+    "profiles": [
+      "auto",
+      "truck"
+    ],
+    "inputs": [
+      {
+        "file": "kyiv-zhytomyr.osm.pbf",
+        "snapshot": "2026-11-24",
+        "bytes": 30199102,
+        "sha256": "0176070bca24ce0570ceb0ad0c381983308ccb90de5816bc45f946d39e31c9cf"
+      }
+    ]
+  },
+  "engine": "ghcr.io/valhalla/valhalla:3.6.3@sha256:2b19ea46551a9687b245022551183829d817fdee9b58c5e7b2adb6e422749c43",
+  "configuration_sha256": "04b4269d60331d29c8f3203107f83545979d9f76a90d1c025a060410576702b0",
+  "graph_manifest_sha256": "32216bbe4e04910ee0154c0b21b38dcea50f376560b8bd548a2e14d2f6e53eaf",
+  "graph_id": "999ccffd5fb2a2728cefe2e21ec2a5934b0b9f2b88ed02dc53990e727ac3a892",
+  "built_at": "2026-11-29T11:53:17.952019+00:00",
+  "metrics": {
+    "wall_seconds": 33.86,
+    "cpu_user_seconds": 62.551294,
+    "cpu_system_seconds": 18.420046,
+    "peak_builder_rss_kib": 1633324,
+    "tile_count": 200,
+    "tile_bytes": 152817776,
+    "graph_manifest_sha256": "32216bbe4e04910ee0154c0b21b38dcea50f376560b8bd548a2e14d2f6e53eaf"
+  }
+}

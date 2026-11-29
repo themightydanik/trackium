@@ -110,6 +110,15 @@ export function createAccounts(pool, config, pairing, telemetry, mail) {
   const manager = (identity) => {
     if (!['owner','admin'].includes(identity.role)) throw new ApiError(403, 'Company management permission required');
   };
+  async function activeManager(client, identity) {
+    await client.query('SELECT id FROM customer_accounts WHERE id=$1 FOR NO KEY UPDATE', [identity.account_id]);
+    const active = await client.query(
+      `SELECT 1 FROM customer_sessions s JOIN customer_members m
+         ON m.tenant_id=s.tenant_id AND m.account_id=s.account_id
+       WHERE s.id=$1 AND s.expires_at>now() AND m.role IN ('owner','admin')`, [identity.id]
+    );
+    if (!active.rowCount) throw new ApiError(403, 'Company management permission required');
+  }
   return {
     session,
     clear: res => cookie(res, '', 0),
@@ -127,13 +136,7 @@ export function createAccounts(pool, config, pairing, telemetry, mail) {
         object(input, ['label','device_id_bcd','ownership']);
         if (input.ownership !== 'confirmed') invalid('Confirm that your company controls this tracker');
         const device = await transaction(pool, identity.tenant_id, async client => {
-          await client.query('SELECT id FROM customer_accounts WHERE id=$1 FOR NO KEY UPDATE', [identity.account_id]);
-          const active = await client.query(
-            `SELECT 1 FROM customer_sessions s JOIN customer_members m
-               ON m.tenant_id=s.tenant_id AND m.account_id=s.account_id
-             WHERE s.id=$1 AND s.expires_at>now() AND m.role IN ('owner','admin')`, [identity.id]
-          );
-          if (!active.rowCount) throw new ApiError(403, 'Company management permission required');
+          await activeManager(client,identity);
           const record = await telemetry.register(identity.tenant_id, { label: input.label, mode: 'real' }, 'physical', client);
           await telemetry.bindAovxDevice(identity.tenant_id, null, {
             device_id: record.id, device_id_bcd: input.device_id_bcd
@@ -141,6 +144,20 @@ export function createAccounts(pool, config, pairing, telemetry, mail) {
           return record;
         });
         return reply(res, 201, device);
+      }
+      if (write && action === 'aovx-revoke') {
+        const identity = await authenticated(req, true);
+        manager(identity);
+        if (!identity.demo || !identity.pilot || !identity.can_enroll_aovx)
+          throw new ApiError(403, 'Physical pilot management permission required');
+        await limitCustomerRequest(pool, req);
+        const { input } = await body(req, 4096);
+        object(input, ['device_id']);
+        await transaction(pool,identity.tenant_id,async client => {
+          await activeManager(client,identity);
+          await telemetry.revokeAovxDevice(identity.tenant_id,input.device_id,{byDeviceId:true,client});
+        });
+        return reply(res,200,{revoked:true});
       }
       if (demoMode && !((write && (action === 'login' || /^core-device-(issue|list|approve|revoke)$/.test(action))) ||
           (req.method === 'GET' && action === 'session')))

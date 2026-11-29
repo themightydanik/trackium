@@ -43,7 +43,7 @@ test('daily cap stops upstream requests, and provider failure messages remain ge
   assert.equal(calls,1);
 });
 
-test('Gateway denies unscoped, token-based, demo and viewer access before resolving addresses', async () => {
+test('Gateway denies unscoped, token-based and viewer access before resolving addresses', async () => {
   const {createServer} = await import('node:http');
   const {once} = await import('node:events');
   const {createCargoApi} = await import('../src/cargo/api.js');
@@ -64,11 +64,11 @@ test('Gateway denies unscoped, token-based, demo and viewer access before resolv
     const origin = 'http://127.0.0.1:' + server.address().port;
     const post = (input,headers) => fetch(origin + '/v1/geocoding',{method:'POST',
       headers:{'content-type':'application/json',...headers},body:JSON.stringify(input)});
-    for (const denied of [{role:'viewer'},{scopes:['shipments']},{demo:true},{tenant_id:null},{kind:'native'}]) {
+    for (const denied of [{role:'viewer'},{scopes:['shipments']},{tenant_id:null},{kind:'native'}]) {
       session = {...authorized,...denied};
       assert.equal((await post({query:'Kyiv'})).status,403);
     }
-    session = authorized;
+    session = {...authorized,demo:true};
     assert.equal((await post({query:'Kyiv'},{authorization:'Bearer test-only'})).status,403);
     const capability = await fetch(origin + '/v1/geocoding');
     assert.deepEqual(await capability.json(),{enabled:true});

@@ -307,7 +307,7 @@
     if (reset) mapViews.clear();
   }
   function reportedPosition(device) {
-    if (device.registry.enabled === false || device.status?.enabled === false) return null;
+    if (device.suppressUnverifiedMap || device.registry.enabled === false || device.status?.enabled === false) return null;
     const position = device.location?.location;
     const eligible = device.registry.identity_kind === 'physical'
       ? position?.trust === 'unverified' && Number.isFinite(Date.parse(position.received_at)) &&
@@ -316,7 +316,7 @@
     return eligible && valid(position.gps) ? position : null;
   }
   function physicalBreadcrumbs(device) {
-    if (device?.registry.identity_kind !== 'physical' || device.registry.enabled === false ||
+    if (device?.suppressUnverifiedMap || device?.registry.identity_kind !== 'physical' || device.registry.enabled === false ||
         device.status?.enabled === false) return [];
     return (device.history?.events || []).slice(0,20).flatMap(event => {
       const sample = event.payload;

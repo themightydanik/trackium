@@ -184,7 +184,7 @@ export function createCargoApi({
       };
       if (path === '/v1/geocoding') {
         query(url, []);
-        if (identity.kind !== 'session' || identity.customer !== true || identity.demo ||
+        if (identity.kind !== 'session' || identity.customer !== true ||
             req.headers.authorization || !tenant || !identity.account_id ||
             !['owner','admin','dispatcher'].includes(identity.role))
           throw new ApiError(403,'Customer planning permission required');
@@ -260,6 +260,15 @@ export function createCargoApi({
           return reply(res, 200, { revoked: true });
         }
       }
+      if (identity.demo && path.startsWith('/v1/integritas/')) {
+        if (identity.kind !== 'session' || !identity.customer || !tenant || !identity.account_id ||
+            req.headers.authorization || config.integritasMode !== 'test' ||
+            config.proofs?.mode !== 'disabled' ||
+            config.proofs.allowMainnet !== false ||
+            !['owner','admin','dispatcher','viewer'].includes(identity.role))
+          throw new ApiError(403,'Test evidence permission required');
+        scope('read');
+      }
       if (integritas && path === '/v1/integritas/proofs') {
         query(url, []);
         if (req.method === 'GET') {
@@ -267,7 +276,11 @@ export function createCargoApi({
           return reply(res, 200, await integritas.list(tenant));
         }
         if (req.method === 'POST') {
-          scope('admin');
+          if (identity.demo) {
+            if (!identity.pilot || !['owner','admin'].includes(identity.role))
+              throw new ApiError(403,'Pilot management permission required');
+            scope('shipments');
+          } else scope('admin');
           const input = (await body(req)).input;
           object(input, ['event_id']);
           return reply(res, 202, await integritas.prepare(tenant, input.event_id));

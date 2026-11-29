@@ -612,7 +612,7 @@
     const offset = linked && C.distanceFromRoad(C.reportedPosition(linked),road?.revision);
     const threshold = selected?.conditions?.max_deviation_m;
     const movement = linked?.registry.identity_kind === 'physical' ?
-      '<p>' + (historyCount ? historyCount + ' recent physical breadcrumbs · unverified' : 'Waiting for physical GPS history') + '</p>' +
+      '<p>' + (historyCount ? historyCount + ' recent physical breadcrumbs · unverified' : linked.suppressUnverifiedMap ? 'No verified physical GPS observations yet' : 'Waiting for physical GPS history') + '</p>' +
       (Number.isFinite(offset) ? '<p>Approximate distance from active road: ' + offset + ' m' +
         (Number.isFinite(threshold) && offset > threshold ? ' · outside shipment tolerance' : '') +
         ' · advisory only</p>' : '') : '';
@@ -822,7 +822,12 @@
     if (page === 'devices' && isLite()) {
       const physical = d.devices.filter(x => x.registry.identity_kind === 'physical');
       const reported = d.devices.filter(C.reportedPosition);
-      body = '<dl class="fleet-counters" aria-label="Loaded device inventory">' +
+      const revoke = state.session.pilot && state.session.can_enroll_aovx &&
+        ['owner','admin'].includes(state.session.role) && physical.length ? panel('Physical tracker access',
+          physical.map(device => '<p>' + esc(device.registry.label) + '</p>' +
+            (device.status?.aovx_binding_active ? action('Revoke tracker binding','aovx-revoke',device.registry.id) :
+              '<p>No active tracker binding.</p>')).join('')) : '';
+      body = revoke + '<dl class="fleet-counters" aria-label="Loaded device inventory">' +
         [['Registered on this page', d.devices.length, 'devices'], ['Physical identities', physical.length, 'shipments'],
          ['Eligible reported fixes', reported.length, 'map']].map(([label, n, icon]) =>
            '<div><span class="ops-glyph">' + glyph(icon) + '</span><dt>' + label + '</dt><dd>' + n + '</dd></div>'
@@ -884,6 +889,9 @@
                   esc(e.outbox_state || 'unknown') +
                   ' · delivery only</p>' +
                   action('Event details', 'view-event', e.id) +
+                  (state.session.pilot && state.session.integritas_proofs && ['owner','admin'].includes(state.session.role) &&
+                   ['status_changed','checkpoint_reached','route_deviation','temperature_violation'].includes(e.event_type)
+                    ? action('Prepare TEST_ONLY evidence','integritas-prepare',e.id) : '') +
                   '</li>'
               )
               .join('') +
@@ -1021,7 +1029,7 @@
         ['Parser version', observation?.parser_version], ['Linked observation packet reference', observation?.packet_ref]
       ]) + '</details>';
   }
-  function physicalDeviceLab(id) {
+  function physicalDeviceLab(id, suppressUnverifiedMap) {
     const now = new Date(Math.ceil(Date.now() / 60000) * 60000);
     const yesterday = new Date(now - 86400000);
     return '<div data-device-lab>' + panel('Physical Device Lab',
@@ -1034,9 +1042,11 @@
       action('Stop monitoring', 'stop-device-diagnostics', id) +
       '</div><p data-device-diagnostics-state role="status">Monitoring is off.</p>' +
       '<div data-device-diagnostics></div>' +
-      '<div class="ops-lab-history"><h3>Position history</h3><p>Coarse geographic basemap. Points are discrete unverified fixes.</p>' +
-      '<div class="ux-geo" data-device-lab-map role="region" aria-label="Physical device positions" hidden></div>' +
-      action('Fit recorded positions', 'fit-device-lab-map', id) +
+      '<div class="ops-lab-history"><h3>Position history</h3>' +
+      (suppressUnverifiedMap ? '<p>No verified physical GPS observations yet</p>' :
+        '<p>Coarse geographic basemap. Points are discrete unverified fixes.</p>' +
+        '<div class="ux-geo" data-device-lab-map role="region" aria-label="Physical device positions" hidden></div>' +
+        action('Fit recorded positions', 'fit-device-lab-map', id)) +
       '<div class="form-actions"><label>From (UTC)<input class="text-input" type="datetime-local" name="lab-from" value="' +
       yesterday.toISOString().slice(0, 16) + '"></label>' +
       '<label>To (UTC)<input class="text-input" type="datetime-local" name="lab-to" value="' +
@@ -1061,7 +1071,8 @@
     const events = arr(history?.page?.events);
     return '<section id="device-history" class="panel server-content" aria-labelledby="device-history-title">' +
       '<h3 id="device-history-title" tabindex="-1">Returned telemetry history</h3>' +
-      C.positionHistory(device.registry, events) + C.chart(events) +
+      (device.suppressUnverifiedMap ? '<p>No verified physical GPS observations yet</p>' :
+        C.positionHistory(device.registry, events)) + C.chart(events) +
       (events.length
         ? '<ol class="ux-timeline">' + events.map((event) => {
             const point = C.historyPosition(device.registry, event);
@@ -1184,7 +1195,7 @@
           ? empty('No decoded telemetry yet', 'Check Gateway packet receipt in Physical Device Lab.', 'devices')
           : '') +
         (d.registry.identity_kind === 'physical' && !data.nativeWorkspace
-          ? physicalDeviceLab(d.registry.id)
+          ? physicalDeviceLab(d.registry.id, d.suppressUnverifiedMap)
           : '') +
         deviceHistory(d, history ?? { page: d.history });
     } else {
