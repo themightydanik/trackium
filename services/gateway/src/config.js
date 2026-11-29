@@ -143,6 +143,7 @@ export function readConfig(env = process.env) {
     webRoot: env.WEB_ROOT,
     roadTiles: roadTilesConfig(env),
     vectorTiles: vectorTilesConfig(env),
+    fieldAssignmentsEnabled: env.LITE_FIELD_ASSIGNMENTS_ENABLED === 'true',
     geocodingKey: env.LITE_GEOCODING_ENABLED === 'true' ? env.LITE_GEOAPIFY_KEY?.trim() : undefined,
     openFreeMapEnabled: env.LITE_OPENFREEMAP_ENABLED === 'true',
     routing,
