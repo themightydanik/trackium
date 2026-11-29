@@ -87,6 +87,7 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
         expires_at: '2099-01-01T00:00:00Z',
         scopes: source.scopes || ['read', 'shipments'],
         integritas_proofs: source.integritas,
+        ...(source.pilot && {id:'pilot-browser-fixture',demo:true,pilot:true,can_enroll_aovx:true}),
         csrf: 'test-only',
         simulation_enabled: false
       };
@@ -163,6 +164,12 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
     else if (p === `/v1/shipments/${id}/events`) data = { events: [fixture.event] };
     else if (p === `/v1/shipments/${id}/proofs`)
       data = { proofs: [{ ...fixture.proof, publisher_kind: source.publisherKind || 'server' }], engine_mode: 'test' };
+    else if (p === '/v1/account/aovx-revoke' && source.pilot) {
+      source.bindingActive = false;
+      data = {revoked:true};
+    }
+    else if (p.startsWith('/v1/integritas/proofs/') && p.endsWith('/verify') && source.pilot)
+      data = {status:'verified'};
     else if (p === '/v1/integritas/proofs') data = { proofs: source.visual ? [{
       id: proofId, shipment_id: id, event_id: eventId, event_type: fixture.event.event_type,
       status: 'verified', created_at: fixture.event.event_time, network: 'test',
@@ -172,7 +179,8 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
     else if (p === '/v1/devices')
       data = { devices: source.empty ? [] : [source.registry || fixture.registry], next_cursor: null };
     else if (p.endsWith('/status'))
-      data = { status: 'unknown', last_event_at: '2026-01-01T00:00:00Z', mode: 'synthetic' };
+      data = { status:'unknown', last_event_at:'2026-01-01T00:00:00Z', mode:source.pilot ? 'real' : 'synthetic',
+        ...(source.pilot && {aovx_binding_active:source.bindingActive}) };
     else if (p.endsWith('/location') && Object.hasOwn(source,'physicalLocation'))
       data = {location:source.physicalLocation};
     else if (p === `/v1/devices/${deviceId}/events` && source.physicalHistory)

@@ -17,6 +17,7 @@ import { administerDemo } from '../src/cargo/demo-admin.js';
 import { administerPilot } from '../src/cargo/pilot-admin.js';
 import { provisionTenant } from '../src/telemetry/service.js';
 import { persistPacket } from '../src/journal.js';
+import { createIntegritas } from '../src/proofs/integritas.js';
 import { encodeAovxFrame } from '../src/aovx/frame.js';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -36,6 +37,7 @@ test('closed demo promotion, authorized AOVX onboarding and evidence-preserving 
   const origin = 'http://127.0.0.1:' + port;
   const config = readConfig({ DATABASE_URL: scoped.href, PUBLIC_ORIGIN: origin, HTTP_PORT: String(port),
     ENABLE_TCP_RECEIVER: 'false', ENABLE_WEB_WORKSPACE: 'true', INTEGRITAS_MODE: 'test',
+    LITE_GEOCODING_ENABLED:'true', LITE_GEOAPIFY_KEY:'local-test-unused',
     CORE_DEVICE_ACCESS_ENABLED: 'true', CUSTOMER_DEMO_ENABLED: 'true', CUSTOMER_DEMO_PILOT_ENABLED: 'true' });
   const runtime = createRuntime(db, { ...config, host: '127.0.0.1' }, { worker: false, logger: { info(){}, error(){} } });
   const dir = await mkdtemp(join(tmpdir(), 'trackium-pilot-'));
@@ -117,7 +119,10 @@ test('closed demo promotion, authorized AOVX onboarding and evidence-preserving 
   assert.equal((await call('/v1/devices/' + foreignDevice.id, owner)).status, 404);
   assert.equal((await call('/v1/account/company', { ...owner, data: { name: 'Unapproved' } })).status, 404);
   assert.equal((await call('/v1/proof-publisher', owner)).status, 404);
-  assert.equal((await call('/v1/integritas/proofs', { ...owner, data: {} })).status, 403);
+  assert.deepEqual(await call('/v1/geocoding', owner).then(r=>[r.status,r.value]),[200,{enabled:true}]);
+  assert.equal((await call('/v1/geocoding', viewer)).status,401);
+  assert.equal((await call('/v1/geocoding', {cookie:owner.cookie,data:{query:'Kyiv'}})).status,403);
+  assert.equal((await call('/v1/integritas/proofs', { ...owner, data: {} })).status, 400);
   const enroll = data => call('/v1/account/aovx-enroll', { ...owner, data: enrollment(data) });
   assert.equal((await call('/v1/account/aovx-enroll', { cookie: owner.cookie, data: enrollment() })).status, 403);
   assert.equal((await enroll({ ownership: 'absent' })).status, 400);
@@ -148,6 +153,38 @@ test('closed demo promotion, authorized AOVX onboarding and evidence-preserving 
   assert.equal(diagnostics.trust, 'unverified');
   assert.equal(diagnostics.position.last_known.latitude, 51.11);
   assert.deepEqual(await archiveEvidence(), evidence);
+
+  const created = await call('/v1/shipments',{...owner,data:{
+    name:'Regional planning fixture',device_id:device.id,
+    route:[{name:'Origin',latitude:50.45,longitude:30.52},{name:'Destination',latitude:50.25,longitude:28.65}],
+    conditions:{temperature_min_c:2,temperature_max_c:8}
+  }});
+  assert.equal(created.status,201);
+  const shipment = '/v1/shipments/' + created.value.id;
+  assert.equal((await call(shipment+'/transitions',{...owner,data:{status:'active'}})).status,200);
+  const events = (await call(shipment+'/events',owner)).value.events;
+  const event = events.find(row=>row.event_type==='status_changed');
+  assert.ok(event);
+  const prepared = await call('/v1/integritas/proofs',{...owner,data:{event_id:event.id}});
+  assert.equal(prepared.status,202);
+  assert.equal((await call('/v1/integritas/proofs/'+prepared.value.id+'/bundle',owner)).value.proof.verification,'TEST_ONLY');
+  const testProof = createIntegritas(db);
+  for (let i=0;i<8;i++) await testProof.tick();
+  const verified = await call('/v1/integritas/proofs/'+prepared.value.id+'/verify',{...owner,data:{}});
+  assert.equal(verified.status,200);
+  assert.equal(verified.value.status,'verified');
+  assert.equal(verified.value.on_chain_verified,false);
+  assert.equal((await call('/v1/proof-publisher/policy',{...owner,data:{}})).status,404);
+  assert.equal((await call('/v1/integritas/proofs/'+randomUUID()+'/bundle',owner)).status,404);
+  assert.equal((await call('/v1/account/aovx-revoke',{...viewer,data:{device_id:device.id}})).status,401);
+
+  const revoke = opts => call('/v1/account/aovx-revoke',opts);
+  assert.equal((await revoke({...owner,data:{device_id:foreignDevice.id}})).status,404);
+  assert.equal((await revoke({cookie:owner.cookie,data:{device_id:device.id}})).status,403);
+  assert.equal((await call('/v1/devices/'+device.id+'/status',owner)).value.aovx_binding_active,true);
+  assert.equal((await revoke({...owner,data:{device_id:device.id}})).status,200);
+  assert.equal((await call('/v1/devices/'+device.id+'/status',owner)).value.aovx_binding_active,false);
+  assert.equal((await revoke({...owner,data:{device_id:device.id}})).status,404);
 
   await writeFile(passwordFile, rollback + '\n', { mode: 0o600 });
   await cli('rollback', '--password-file=' + passwordFile, '--approve=rollback');

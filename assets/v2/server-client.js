@@ -202,6 +202,7 @@
         const deviceDetails = await readBatches(
           devices.devices, async (d) => ({
             registry: d,
+            suppressUnverifiedMap: session.pilot === true,
             status: await request('/v1/devices/' + d.id + '/status'),
             location: await request('/v1/devices/' + d.id + '/location'),
             history: await request('/v1/devices/' + d.id + '/events?limit=20')

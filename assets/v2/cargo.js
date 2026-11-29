@@ -1675,6 +1675,16 @@
               escape(result.source_trust ?? 'see event') +
               '.</p><p>Export the bundle to verify with your own trusted node. A valid commitment does not verify the physical sensor reading.</p>'
           );
+        } else if (serverAction === 'aovx-revoke') {
+          const tracker = server.state.data?.devices.find(item => item.registry.id === id);
+          if (!tracker || !window.confirm('Revoke the physical tracker binding for ' + tracker.registry.label + '?')) return;
+          await server.request('/v1/account/aovx-revoke','POST',{device_id:id});
+          await server.refresh();
+          openDialog('<h2 id="dialog-title">Tracker binding revoked</h2><p>Recorded observations remain in history.</p>');
+        } else if (serverAction === 'integritas-prepare') {
+          await server.request('/v1/integritas/proofs','POST',{event_id:id});
+          await server.refresh();
+          openDialog('<h2 id="dialog-title">TEST_ONLY evidence prepared</h2><p>Open Proofs to check the test evidence.</p>');
         } else if (serverAction === 'integritas-verify') {
           const session = server.state.session?.id;
           const result = await server.request('/v1/integritas/proofs/' + id + '/verify', 'POST', {});

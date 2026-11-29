@@ -150,13 +150,14 @@ export function createTelemetryService(pool, { onEvent } = {}) {
       );
       return { devices: result.rows };
     },
-    async revokeAovxDevice(tenantId, deviceIdBcd) {
-      if (typeof deviceIdBcd !== 'string' || !/^[0-9]{12}$/.test(deviceIdBcd))
+    async revokeAovxDevice(tenantId, deviceIdBcd, {byDeviceId = false, client = pool} = {}) {
+      if (byDeviceId) uuid(deviceIdBcd);
+      else if (typeof deviceIdBcd !== 'string' || !/^[0-9]{12}$/.test(deviceIdBcd))
         invalid('device identifier must contain exactly 12 decimal digits');
-      const result = await pool.query(
+      const result = await client.query(
         `UPDATE telemetry_aovx_device_bindings
          SET state='revoked',revoked_at=now()
-         WHERE tenant_id=$1 AND device_id_bcd=$2 AND state='active'
+         WHERE tenant_id=$1 AND ${byDeviceId ? 'device_id' : 'device_id_bcd'}=$2 AND state='active'
          RETURNING id,tenant_id,device_id,device_id_bcd,trust,state,created_at,revoked_at`,
         [tenantId, deviceIdBcd]
       );
@@ -235,7 +236,7 @@ export function createTelemetryService(pool, { onEvent } = {}) {
       if (d.identity_kind !== 'physical') throw new ApiError(404, 'physical device not found');
       return readAovxLabHistory(pool, d, range);
     },
-    async latest(tenantId, id, locationOnly = false) {
+    async latest(tenantId, id, locationOnly = false, pilot = false) {
       const d = await device(pool, tenantId, id);
       if (locationOnly && d.identity_kind === 'physical') {
         // A current candidate needs independently decoded time and a timely
@@ -258,6 +259,9 @@ export function createTelemetryService(pool, { onEvent } = {}) {
         ${locationOnly ? "AND trust='synthetic' AND payload->'gps' <> 'null'::jsonb" : ''} ORDER BY occurred_at DESC,id DESC LIMIT 1`,
         [tenantId, id]
       );
+      const binding = pilot && !locationOnly && d.identity_kind === 'physical' ? await pool.query(
+        "SELECT 1 FROM telemetry_aovx_device_bindings WHERE tenant_id=$1 AND device_id=$2 AND state='active'",
+        [tenantId,id]) : null;
       const row = result.rows[0];
       return locationOnly
         ? {
@@ -274,6 +278,7 @@ export function createTelemetryService(pool, { onEvent } = {}) {
         : {
             device_id: d.id,
             mode: d.mode,
+            ...(binding && {aovx_binding_active:binding.rowCount > 0}),
             enabled: d.enabled,
             last_event_at: row?.occurred_at ?? null,
             status: row?.payload.status ?? 'unknown',

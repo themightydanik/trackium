@@ -155,7 +155,7 @@ export function createTelemetryApi(
               : action === 'location'
                 ? await service.latest(tenant, id, true)
                 : action === 'status'
-                  ? await service.latest(tenant, id)
+                  ? await service.latest(tenant, id, false, identity.pilot === true)
                   : await service.getDevice(tenant, id);
           reply(res, 200, result);
           return;

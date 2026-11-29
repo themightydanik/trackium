@@ -612,7 +612,7 @@
     const offset = linked && C.distanceFromRoad(C.reportedPosition(linked),road?.revision);
     const threshold = selected?.conditions?.max_deviation_m;
     const movement = linked?.registry.identity_kind === 'physical' ?
-      '<p>' + (historyCount ? historyCount + ' recent physical breadcrumbs · unverified' : 'Waiting for physical GPS history') + '</p>' +
+      '<p>' + (historyCount ? historyCount + ' recent physical breadcrumbs · unverified' : linked.suppressUnverifiedMap ? 'No verified physical GPS observations yet' : 'Waiting for physical GPS history') + '</p>' +
       (Number.isFinite(offset) ? '<p>Approximate distance from active road: ' + offset + ' m' +
         (Number.isFinite(threshold) && offset > threshold ? ' · outside shipment tolerance' : '') +
         ' · advisory only</p>' : '') : '';
@@ -822,7 +822,12 @@
     if (page === 'devices' && isLite()) {
       const physical = d.devices.filter(x => x.registry.identity_kind === 'physical');
       const reported = d.devices.filter(C.reportedPosition);
-      body = '<dl class="fleet-counters" aria-label="Loaded device inventory">' +
+      const revoke = state.session.pilot && state.session.can_enroll_aovx &&
+        ['owner','admin'].includes(state.session.role) && physical.length ? panel('Physical tracker access',
+          physical.map(device => '<p>' + esc(device.registry.label) + '</p>' +
+            (device.status?.aovx_binding_active ? action('Revoke tracker binding','aovx-revoke',device.registry.id) :
+              '<p>No active tracker binding.</p>')).join('')) : '';
+      body = revoke + '<dl class="fleet-counters" aria-label="Loaded device inventory">' +
         [['Registered on this page', d.devices.length, 'devices'], ['Physical identities', physical.length, 'shipments'],
          ['Eligible reported fixes', reported.length, 'map']].map(([label, n, icon]) =>
            '<div><span class="ops-glyph">' + glyph(icon) + '</span><dt>' + label + '</dt><dd>' + n + '</dd></div>'
@@ -884,6 +889,9 @@
                   esc(e.outbox_state || 'unknown') +
                   ' · delivery only</p>' +
                   action('Event details', 'view-event', e.id) +
+                  (state.session.pilot && state.session.integritas_proofs && ['owner','admin'].includes(state.session.role) &&
+                   ['status_changed','checkpoint_reached','route_deviation','temperature_violation'].includes(e.event_type)
+                    ? action('Prepare TEST_ONLY evidence','integritas-prepare',e.id) : '') +
                   '</li>'
               )
               .join('') +
@@ -1061,7 +1069,8 @@
     const events = arr(history?.page?.events);
     return '<section id="device-history" class="panel server-content" aria-labelledby="device-history-title">' +
       '<h3 id="device-history-title" tabindex="-1">Returned telemetry history</h3>' +
-      C.positionHistory(device.registry, events) + C.chart(events) +
+      (device.suppressUnverifiedMap ? '<p>No verified physical GPS observations yet</p>' :
+        C.positionHistory(device.registry, events)) + C.chart(events) +
       (events.length
         ? '<ol class="ux-timeline">' + events.map((event) => {
             const point = C.historyPosition(device.registry, event);
