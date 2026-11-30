@@ -105,7 +105,7 @@ test('completion policies close shipments atomically without creating observatio
   assert.deepEqual((await call(viewer,path(first.id)+'/completion')).body,
     {cargo_status:'active',archived:false,closure:null});
   assert.equal((await complete(dispatcher,first.id,command(initial,'manual'))).status,409);
-  assert.equal((await complete(dispatcher,first.id,command(initial,'exceptional',{exception_category:'telemetry_unavailable'}))).status,403);
+  assert.equal((await complete(dispatcher,first.id,command(initial,'exceptional',{exception_category:'checkpoint_visits_unconfirmed'}))).status,403);
   assert.equal((await complete(owner,second.id,command((await result(second.id)).body,'exceptional',
     {exception_category:'unresolved_incident'}))).status,409);
   assert.equal((await call(owner,path(second.id)+'/completion','POST',command((await result(second.id)).body,'manual'),
@@ -227,11 +227,45 @@ test('completion policies close shipments atomically without creating observatio
   assert.equal(standardClose.body.closure.checkpoint_visit_basis,'synthetic');
   assert.equal(standardClose.body.closure.telemetry_corroborated,false);
 
+  // An existing observation can coexist with an incomplete Cargo visit record.
+  const partial = await create(tenant,'synthetic');
+  await runtime.shipments.change(tenant,partial.id,'active');
+  const sample = {schema_version:1,source_event_id:randomUUID(),occurred_at:new Date().toISOString(),
+    gps:{latitude:50,longitude:30}};
+  await telemetry.ingestFixture(tenant,partial.device_id,sample,JSON.stringify(sample));
+  const incomplete = (await result(partial.id)).body;
+  assert.equal(incomplete.cargo_status,'active');
+  assert.equal(incomplete.standard_prerequisites_met,false);
+  assert.equal((await complete(owner,partial.id,command(incomplete,'exceptional',{
+    exception_category:'telemetry_unavailable'
+  }))).status,400);
+  const declared = command(incomplete,'exceptional',{
+    exception_category:'checkpoint_visits_unconfirmed',reason:'Manager reports intermittent tracker contact.'
+  });
+  const corrected = await complete(owner,partial.id,declared);
+  assert.equal(corrected.status,201);
+  const recorded = corrected.body.closure;
+  assert.equal(recorded.exception_category,'checkpoint_visits_unconfirmed');
+  assert.equal(recorded.reason,declared.reason);
+  assert.equal(recorded.source,'MANUAL_USER');
+  assert.equal(recorded.telemetry_corroborated,false);
+  const {rows: recordedEvents} = await db.query(
+    'SELECT canonical_payload FROM cargo_events WHERE id=ANY($1::uuid[])',[recorded.cargo_event_ids]);
+  assert.equal(recordedEvents.length,2);
+  for (const row of recordedEvents) {
+    const {completion} = JSON.parse(row.canonical_payload).data;
+    assert.equal(completion.exception_category,recorded.exception_category);
+    assert.equal(completion.reason,recorded.reason);
+    assert.equal(completion.source,recorded.source);
+    assert.equal(completion.telemetry_corroborated,false);
+  }
+  assert.deepEqual((await result(partial.id)).body.closure,recorded);
+
   const raceShipment = await create(tenant);
   await runtime.shipments.change(tenant,raceShipment.id,'active');
   const raceState = (await result(raceShipment.id)).body;
   const race = await Promise.all([
-    complete(owner,raceShipment.id,command(raceState,'exceptional',{exception_category:'telemetry_unavailable'})),
+    complete(owner,raceShipment.id,command(raceState,'exceptional',{exception_category:'checkpoint_visits_unconfirmed'})),
     ops(manager,raceShipment.id,event('issue',0)),
     call(owner,path(raceShipment.id)+'/transitions','POST',{status:'cancelled'})
   ]);

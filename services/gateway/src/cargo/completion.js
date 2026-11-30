@@ -5,7 +5,7 @@ import { expectedCargoSequence, hash, transaction } from './shared.js';
 import { closeShipment, shipment } from './shipments.js';
 
 const methods = ['standard','manual','exceptional'];
-const exceptions = ['telemetry_unavailable','checkpoint_unconfirmed','handoff_unconfirmed','unresolved_incident'];
+const exceptions = ['checkpoint_visits_unconfirmed','checkpoint_unconfirmed','handoff_unconfirmed','unresolved_incident'];
 const conflict = message => new ApiError(409,message);
 
 export function parseCompletion(input) {
@@ -94,7 +94,7 @@ export function createShipmentCompletion(pool) {
         if (command.method === 'exceptional') {
           const missingSteps = facts.unmet_conditions.filter(item => item.code === 'missing_accepted_step');
           const applicable = {
-            telemetry_unavailable:!facts.standard_prerequisites_met,
+            checkpoint_visits_unconfirmed:!facts.standard_prerequisites_met,
             checkpoint_unconfirmed:missingSteps.some(item => item.step !== 'handoff'),
             handoff_unconfirmed:missingSteps.some(item => item.step === 'handoff'),
             unresolved_incident:facts.unmet_conditions.some(item => ['pending_reports','open_issues'].includes(item.code))
