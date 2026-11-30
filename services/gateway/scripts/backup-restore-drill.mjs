@@ -13,6 +13,7 @@ import { createPasswordDigest } from '../src/cargo/accounts.js';
 import { createCustomerMail } from '../src/cargo/customer-mail.js';
 import { provisionDevices, administerActivation } from '../src/cargo/device-activation.js';
 import { createNotifications } from '../src/cargo/notifications.js';
+import { createEvidenceTimeline } from '../src/cargo/evidence-timeline.js';
 import { createShipmentOperations, parseOperationalCommand } from '../src/cargo/operations.js';
 import { acknowledge, claimOutbox } from '../src/cargo/outbox.js';
 import { createRuntime } from '../src/cargo/runtime.js';
@@ -178,7 +179,7 @@ async function snapshot(db, includeRoutes = true) {
 }
 
 async function verifyMigrations(rows) {
-  assert.deepEqual(rows.map(row => row.version), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
+  assert.deepEqual(rows.map(row => row.version), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
   const directory = new URL('../migrations/', import.meta.url);
   const files = (await readdir(directory)).filter(file => /^\d{3}_.*\.sql$/.test(file)).sort();
   assert.equal(files.length, rows.length);
@@ -426,6 +427,7 @@ try {
   await gateway.runtime.gateway.start();
   const { db, runtime } = gateway;
   const after = await snapshot(db,false);
+  assert.equal(after.gateway_schema_migrations.pop().version,25);
   assert.equal(after.gateway_schema_migrations.pop().version,24);
   assert.equal(after.gateway_schema_migrations.pop().version,23);
   assert.equal(after.gateway_schema_migrations.pop().version,22);
@@ -507,6 +509,8 @@ try {
   await provisionDevices(db,[{serial:'DRILL-INVENTORY',device_id_bcd:'199999999997'}],async () => {});
   const baseline = await snapshot(db);
   await verifyMigrations(baseline.gateway_schema_migrations);
+  const evidencePrincipal = {id:operationSession,account_id:seeded.account,tenant_id:seeded.owner.tenant_id,role:'owner'};
+  const timelineBefore = await createEvidenceTimeline(db)(evidencePrincipal,seeded.shipment.id,null,3);
   verifyHistory(baseline, seeded, { linkCount: 2, sampleCount: 1 });
   assert.equal(baseline.cargo_proofs.length, 2);
   assert.ok(baseline.cargo_proof_states.length > 0);
@@ -564,6 +568,7 @@ try {
   });
   await verifyMigrations(restored.gateway_schema_migrations);
   assert.deepEqual(restored, baseline, 'restore and startup changed the backup evidence');
+  assert.deepEqual(await createEvidenceTimeline(gateway.db)(evidencePrincipal,seeded.shipment.id,null,3),timelineBefore);
   assert.equal(restored.cargo_operational_events[0].id,operationReceipt.event.id);
   assert.deepEqual(restored.cargo_operational_events[0].projection,operationReceipt.projection);
   await verifyRoadRoutes(gateway.db,restored,routes);
@@ -594,7 +599,7 @@ try {
   console.log('PASS: restored managed registration, current owner access and previous key revocation');
   console.log('Local dump and verified recovery (ms):', backupMs, Math.round(performance.now() - recoveryStart),
     '· fixture writes lost at quiescent cut: 0');
-  console.log('PASS: 001–024 checksums, packet lineage, immutable ledger, outbox, local inbox and test proof export');
+  console.log('PASS: 001–025 checksums, packet lineage, immutable ledger, outbox, local inbox and test proof export');
 
   await gateway.db.query(`
     CREATE FUNCTION drill_reject_outbox() RETURNS trigger LANGUAGE plpgsql AS $$

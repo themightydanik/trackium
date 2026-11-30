@@ -23,7 +23,8 @@ export async function migrate(pool) {
     '021_shipment_creation_replay.sql',
     '022_shipment_assignments.sql',
     '023_shipment_operations.sql',
-    '024_shipment_completion.sql'
+    '024_shipment_completion.sql',
+    '025_shipment_timeline_indexes.sql'
   ];
   const client = await pool.connect();
   try {
