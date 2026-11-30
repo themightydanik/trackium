@@ -783,11 +783,11 @@
         esc(view.navigationNotice) + '</p>' : '') +
       (view.planner ? planner.render(view.planner,
         lifecycle.proposal(view.lifecycle,view.planner),data.devices,road?.revision) + lifecycle.nextAction(view.lifecycle) + routeHistory :
-      selected ? (next ? '<section class="inspector-next" aria-labelledby="fleet-next-heading">' +
+      selected ? (next ? '<section class="inspector-next" data-view-key="inspector-next" aria-labelledby="fleet-next-heading">' +
         '<h3 id="fleet-next-heading">Next action</h3><button type="button" class="button primary" data-inspector-next="' +
         esc(next.id) + '">' + esc(next.label) + '</button></section>' : stale
           ? '<p role="status">Activity and completion are out of sync. Refresh completion to see the next action.</p>' : '') +
-      '<section class="inspector-section" aria-labelledby="fleet-route-heading"><h3 id="fleet-route-heading">Route and checkpoints</h3>' +
+      '<section class="inspector-section" data-view-key="inspector-route" aria-labelledby="fleet-route-heading"><h3 id="fleet-route-heading">Route and checkpoints</h3>' +
       '<div class="fleet-context-actions">' +
         (!selected.archived_at && planner.allowed(state.session) ?
           '<button type="button" class="button" data-planner="' +
@@ -801,10 +801,10 @@
       (!selected.archived_at && planner.allowed(state.session)
         ? shipmentDisclosure('Route editing options','<button type="button" class="button secondary" data-planner="blank">Start blank route</button>') : '') +
       routeHistory + '</section>' +
-      (view.operations ? '<section class="inspector-section" aria-labelledby="fleet-issues-heading">' +
+      (view.operations ? '<section class="inspector-section" data-view-key="inspector-issues" aria-labelledby="fleet-issues-heading">' +
         '<h3 id="fleet-issues-heading">Issues and completion</h3>' + (activity.panel || '') +
         operations.completionPanel(view.operations) + '</section>' : '') +
-      '<section class="inspector-section" aria-labelledby="fleet-history-heading"><h3 id="fleet-history-heading">History and details</h3>' +
+      '<section class="inspector-section" data-view-key="inspector-history" aria-labelledby="fleet-history-heading"><h3 id="fleet-history-heading">History and details</h3>' +
       root.TrackiumEvidenceTimeline.render(view.evidence) + (activity.history || '') +
       (events ? shipmentDisclosure('Shipment events',events) : '') +
       shipmentDisclosure('Technical details', (linked ? deviceFacts(linked) +

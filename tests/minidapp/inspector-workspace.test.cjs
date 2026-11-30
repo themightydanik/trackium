@@ -142,3 +142,24 @@ test('Version mismatch leaves existing refresh feedback in place of a recommenda
     assert.equal(await page.getByRole('button',{name:'Manual completion',exact:true}).count(),0);
   } finally { await context.close(); }
 });
+
+test('Road history stays open when a refresh pauses the suggested task', async () => {
+  let ops = snapshot([arrival]);
+  const {page,context} = await fixturePage(1440,'light',source({
+    proposal:true,
+    operations:() => ({body:ops}),
+    completion:() => ({body:completion(snapshot([arrival]))})
+  }));
+  try {
+    await select(page);
+    await page.getByRole('button',{name:'Review pending operational report'}).waitFor();
+    await page.getByText('Route history',{exact:true}).click();
+    const history = page.getByRole('region',{name:'Road route history'});
+    await history.getByText('v1 · Proposed',{exact:true}).waitFor();
+    ops = snapshot([arrival,issue]);
+    await page.getByRole('button',{name:'Refresh activity',exact:true}).click();
+    await page.getByText(/Activity and completion are out of sync/).waitFor();
+    assert.equal(await history.isVisible(),true);
+    assert.equal(await page.locator('[data-inspector-next]').count(),0);
+  } finally { await context.close(); }
+});
