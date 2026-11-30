@@ -1491,8 +1491,8 @@
   });
   syncMenu();
   const transitioning = new Set();
-  function openFleet(entry, timeline = false) {
-    const intent = { entry, timeline, scope:server.sessionScope() };
+  function openFleet(entry, timeline = false, origin = null) {
+    const intent = { entry, timeline, origin, scope:server.sessionScope() };
     if (page() === 'map') void resolveFleetEntry(intent);
     else {
       fleetEntry = intent;
@@ -1513,6 +1513,7 @@
     if (!sameShipment) server.fleetSelection(null);
     view.fleetInspector = true;
     view.fleetSection = 'inspector';
+    view.investigationOrigin = intent.origin;
     view.navigationNotice = 'Loading shipment…';
     server.revealShipment(intent.entry);
     render(true);
@@ -1701,12 +1702,17 @@
       try {
         const id = target.dataset.serverId;
         dialogAnchor = { action: serverAction, record: id };
+        const investigationPage = lite && ['events','proofs'].includes(page()) ? page() : null;
+        if (investigationPage && ['map-entry','open-evidence'].includes(serverAction)) {
+          const row = target.closest('[data-view-key]');
+          if (row) (serverViews[investigationPage] ||= {}).returnFocus = { row:row.dataset.viewKey, action:serverAction };
+        }
         if (lite && serverAction === 'open-evidence' && TrackiumEvidenceTimeline.allowed(server.state.session)) {
-          openFleet(id,true);
+          openFleet(id,true,investigationPage);
           return;
         }
         if (lite && ['map-entry','create-on-map'].includes(serverAction)) {
-          openFleet(serverAction === 'map-entry' ? id : 'new');
+          openFleet(serverAction === 'map-entry' ? id : 'new',false,investigationPage);
           return;
         }
         if (lite && serverAction.startsWith('transition:')) {
@@ -1766,7 +1772,8 @@
             server.state.data,
             server.state.verifications,
             server.state.updated,
-            device ? server.openHistory(device) : null
+            device ? server.openHistory(device) : null,
+            server.state.session
           );
           if (html) {
             const owner = server.state.account?.role === 'owner' && !server.state.account.demo;
@@ -1814,8 +1821,8 @@
             '<h2 id="dialog-title">Fresh node verification</h2><p>' +
               escape(
                 result.verified
-                  ? 'Verified against the configured node at this time'
-                  : 'Not verified'
+                  ? 'Commitment integrity matched the configured node at check time'
+                  : 'No commitment integrity confirmation from this check'
               ) +
               '</p><p>' +
               escape(result.status) +
@@ -2454,7 +2461,21 @@
       if (fleetNavigation) server.revealShipment(null);
       fleetNavigation = null;
       if (serverViews.map) serverViews.map.navigationNotice = null;
-      if (lite && server.state.session?.customer) void server.refresh();
+      const destination = page(), scope = server.sessionScope();
+      const restoreInvestigationFocus = () => {
+        const view = serverViews[destination];
+        if (!view?.returnFocus || page() !== destination || server.sessionScope() !== scope) return;
+        const row = [...$('#main').querySelectorAll('[data-view-key]')]
+          .find(element => element.dataset.viewKey === view.returnFocus.row);
+        const button = row?.querySelector('[data-server-action="' + view.returnFocus.action + '"]');
+        if (button && document.activeElement === $('#main')) {
+          window.scrollTo(0,view.scroll || 0);
+          button.focus({preventScroll:true});
+          delete view.returnFocus;
+        }
+      };
+      restoreInvestigationFocus();
+      if (lite && server.state.session?.customer) void server.refresh().then(restoreInvestigationFocus);
     }
   });
   document.addEventListener('keydown', (event) => {

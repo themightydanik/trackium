@@ -73,7 +73,7 @@ test('Core keeps native publisher controls while Lite exposes native proof histo
 
     await lite.page.locator('#navigation a[href="#proofs"]').click();
     await lite.page.getByText('Native Minima proof history · read-only').waitFor();
-    await lite.page.getByText('No Integritas proofs', { exact: true }).waitFor();
+    await lite.page.getByText('No Integritas proofs loaded', { exact: true }).waitFor();
     assert.equal(await lite.page.getByRole('button', { name: 'Verify', exact: true }).count(), 1);
     assert.equal(await lite.page.getByRole('button', { name: 'Export bundle' }).count(), 1);
     assert.equal(await lite.page.getByRole('button', { name: 'Export Local Core job' }).count(), 0);
@@ -185,7 +185,7 @@ test('Lite dispatch views tie diagrams to loaded records and keep test proofs ex
     await page.keyboard.press('Escape');
 
     await navigate('events', 'Event history');
-    assert.match(await page.locator('.event-brief').innerText(), /Warnings\s+1/);
+    assert.match(await page.locator('.event-brief').innerText(), /Cargo alerts\s+1/);
     await page.locator('.ops-event-alert').getByRole('button', {name: 'Event details'}).click();
     await page.locator('#detail-dialog[open]').waitFor();
     await page.keyboard.press('Escape');

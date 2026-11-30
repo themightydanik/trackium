@@ -183,7 +183,7 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
     };
     else if (p === `/v1/shipments/${id}/events`) data = { events: [fixture.event] };
     else if (p === `/v1/shipments/${id}/proofs`)
-      data = { proofs: [{ ...fixture.proof, publisher_kind: source.publisherKind || 'server' }], engine_mode: 'test' };
+      data = { proofs: source.proofRecords || [{ ...fixture.proof, publisher_kind: source.publisherKind || 'server' }], engine_mode: 'test' };
     else if (p === '/v1/account/aovx-revoke' && source.pilot) {
       source.bindingActive = false;
       data = {revoked:true};
