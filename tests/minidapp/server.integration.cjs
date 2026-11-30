@@ -865,6 +865,8 @@ test('New customer registers, adds a company and creates a shipment visible on t
   await page.getByLabel('Company name').fill('Northline Logistics');
   await page.getByRole('button', {name:'Create company'}).click();
   await page.getByRole('heading', {name:'Fleet Map',exact:true}).waitFor();
+  assert.equal(await page.locator('#lite-company-name').innerText(),'Northline Logistics');
+  assert.equal(await page.locator('#lite-company-role').innerText(),'Owner · Customer workspace');
   await page.locator('#navigation a[href="#dashboard"]').click();
   await capture('02-dashboard');
   const { provisionDevices } = await import('../../services/gateway/src/cargo/device-activation.js');
@@ -942,6 +944,7 @@ test('New customer registers, adds a company and creates a shipment visible on t
     const name = await card.getByRole('heading').innerText();
     await card.getByRole('button',{name:'Open on Fleet Map'}).click();
     await inspector.getByRole('heading',{name,exact:true}).waitFor();
+    await page.waitForFunction(() => document.activeElement.id === 'fleet-inspector-heading');
   };
   const showManagement = async () => {
     const manage = inspector.locator('.shipment-workspace-actions');
@@ -1203,9 +1206,9 @@ test('Closed demo preserves its login through promotion and enrolls a tracker fr
   }
   assert.equal(await page.locator('.ux-device-position').count(),0);
   await page.setViewportSize({width:390,height:860});
-  const quickNav = page.getByRole('navigation',{name:'Quick navigation'});
-  await quickNav.getByRole('link',{name:'Devices',exact:true}).click();
-  await quickNav.locator('[href="#devices"][aria-current="page"]').waitFor();
+  await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.locator('#navigation a[href="#devices"]').click();
+  assert.equal(await page.locator('#navigation a[href="#devices"]').getAttribute('aria-current'),'page');
   const pendingTracker = row.getByText('No decoded telemetry',{exact:true});
   await pendingTracker.waitFor();
   await row.getByRole('button',{name:'Device details'}).click();

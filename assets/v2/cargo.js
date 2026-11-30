@@ -79,6 +79,7 @@
     (id,force) => server.watchRoadRoute(id,force), document.getElementById('route-confirmation'));
   let customerScreen = 'login', companyMembers = null, companyMembersTenant = null, customerBusy = false;
   let navigationKey = null;
+  let fleetEntry, fleetNavigation;
   let renderedIdentity = null;
   let renderedPage = null;
   window.TrackiumExchangeRequest = async function (id, input) {
@@ -1054,18 +1055,14 @@
   }
   function render(snapshot = false) {
     const current = page();
-    const identity = server.state.connected
-      ? server.state.session?.tenant_id +
-        '/' +
-        server.state.session?.audience +
-        '/' +
-        server.state.session?.id +
-        '/' +
-        server.state.session?.expires_at
-      : 'unpaired';
-    if (renderedIdentity !== null && renderedIdentity !== identity)
-      for (const key of Object.keys(serverViews)) delete serverViews[key];
+    const identity = server.sessionScope();
     const changedIdentity = renderedIdentity !== null && renderedIdentity !== identity;
+    if (changedIdentity) {
+      for (const key of Object.keys(serverViews)) delete serverViews[key];
+      companyMembers = companyMembersTenant = null;
+      fleetEntry = fleetNavigation = null;
+      closeMenu();
+    }
     // Let the hashchange guard resolve pending navigation before reconciling a new page.
     if (snapshot && !changedIdentity && renderedPage === 'map' && current !== 'map' && planner.draft) return;
     if (changedIdentity) {
@@ -1099,7 +1096,7 @@
     if (fleet) fleet.planner = planner.draft;
     const session = server.state.session;
     const selected = fleet && server.state.data.shipments.find(shipment => shipment.id === fleet.shipment);
-    const routeScope = [identity,session?.role,session?.scopes?.join('/')].join('/');
+    const routeScope = identity;
     if (lifecycleScope !== routeScope) {
       lifecycleScope = routeScope;
       server.watchRoadRoute(null);
@@ -1123,6 +1120,13 @@
         if (keyboard) $('[data-planner="pick"][data-index="' + index + '"]')?.focus();
         document.querySelector('#fleet-planner-form')?.scrollIntoView({block:'nearest'});
       }} : null;
+    const context = $('#lite-company-context');
+    const company = session?.company_name || server.state.account?.company_name;
+    context.hidden = !(lite && !state.demo && session?.customer);
+    const role = session?.role ? session.role[0].toUpperCase() + session.role.slice(1) : '';
+    $('#lite-company-name').textContent = context.hidden ? '' : company || 'Current company';
+    $('#lite-company-role').textContent = context.hidden ? '' :
+      [role, session.demo ? 'Demo workspace' : 'Customer workspace'].filter(Boolean).join(' · ');
     const sameContext = renderedIdentity === identity && renderedPage === current;
     if (snapshot && lite && sameContext && server.state.connected && !state.demo && $('#main .page-heading')) {
       reconcile($('#main'), authenticatedMarkup(current).content);
@@ -1190,7 +1194,8 @@
       renderedPage = current;
     }
     const navPages = lite && !state.demo
-      ? [['map', 'Fleet Map'], ...pages.filter(([id]) => id !== 'map')]
+      ? [['dashboard', 'Overview'], ['map', 'Fleet Map'], ['shipments', 'Shipments'],
+        ['events', 'Events'], ['proofs', 'Proofs'], ['devices', 'Devices'], ['settings', 'Settings']]
       : pages;
     if (navigationKey !== current + '/' + state.demo) {
       navigationKey = current + '/' + state.demo;
@@ -1213,17 +1218,9 @@
         )
         .join('');
     }
-    if (lite) {
-      const quickNav = $('#lite-bottom-nav');
-      const quickPage = quickNav.querySelector('[aria-current="page"]')?.hash;
-      if (!quickNav.childElementCount || quickPage !== '#' + current) {
-        for (const link of quickNav.querySelectorAll('[aria-current]')) link.removeAttribute('aria-current');
-        if (!quickNav.childElementCount) quickNav.innerHTML = [
-          ['map', 'Map'], ['shipments', 'Shipments'], ['devices', 'Devices'], ['dashboard', 'Overview']
-        ].map(([id, label]) => '<a href="#' + id + '">' + icon(id) + '<span>' + label + '</span></a>').join('');
-        quickNav.querySelector('[href="#' + current + '"]')?.setAttribute('aria-current', 'page');
-      }
-    }
+    const home = $('#workspace-home');
+    home.hash = lite && session?.customer && !state.demo ? 'map' : 'dashboard';
+    if (lite) home.setAttribute('aria-label', 'Trackium Lite home');
     $('#breadcrumb').textContent = navPages.find((p) => p[0] === current)[1];
     $('#demo-toggle').setAttribute('aria-checked', String(state.demo));
     $('#demo-banner').hidden = !state.demo;
@@ -1256,12 +1253,12 @@
     document.documentElement.classList.toggle('lite-guest', lite && customerMode && !server.state.connected && !state.demo);
     document.documentElement.classList.toggle('lite-session', lite && server.state.connected && !state.demo);
     if (customerMode) {
-      $('#workspace-label').textContent = server.state.account?.company_name || 'Customer workspace';
+      $('#workspace-label').textContent = company || 'Customer workspace';
       $('.connection-pill').textContent = server.state.connected ? 'Signed in' : 'Signed out';
     }
     updateGatewayStatus();
     const serverBanner = $('#server-banner');
-    serverBanner.hidden = !server.state.connected || state.demo || customerMode;
+    serverBanner.hidden = !server.state.connected || state.demo || customerMode || Boolean(session?.customer);
     if (customerMode && !state.demo && !server.state.connected) {
       $('#main').innerHTML = server.state.phase === 'checking'
         ? '<div class="loading-state" role="status">Checking your session…</div>'
@@ -1475,12 +1472,60 @@
     if ($('#fleet-v3')) render(true);
   });
   mobileNavigation.addEventListener('change', closeMenu);
+  $('#sidebar').addEventListener('click', event => {
+    const link = event.target.closest('a[href^="#"]');
+    if ($('#sidebar').classList.contains('open') && link?.hash === '#' + page()) {
+      event.preventDefault();
+      closeMenu();
+      $('#menu-toggle').focus();
+    }
+  });
   syncMenu();
   const transitioning = new Set();
-  let fleetEntry;
   function openFleet(entry, timeline = false) {
-    fleetEntry = {entry,timeline,session:server.state.session?.id,tenant:server.state.session?.tenant_id};
-    location.hash = 'map';
+    const intent = { entry, timeline, scope:server.sessionScope() };
+    if (page() === 'map') void resolveFleetEntry(intent);
+    else {
+      fleetEntry = intent;
+      location.hash = 'map';
+    }
+  }
+  async function resolveFleetEntry(intent) {
+    if (intent.scope !== server.sessionScope() || !server.state.connected) return;
+    if (intent.entry === 'new') {
+      if (TrackiumRoutePlanner.allowed(server.state.session)) handlePlanner({dataset:{planner:'new'}});
+      return;
+    }
+    const view = (serverViews.map ||= {});
+    if (view.shipment !== intent.entry && !planner.close()) return;
+    const sameShipment = view.shipment === intent.entry;
+    fleetNavigation = intent;
+    if (!planner.draft) view.shipment = null;
+    if (!sameShipment) server.fleetSelection(null);
+    view.fleetInspector = true;
+    view.navigationNotice = 'Loading shipment…';
+    server.revealShipment(intent.entry);
+    render(true);
+    const snapshot = await server.refresh();
+    if (fleetNavigation !== intent || page() !== 'map' || server.sessionScope() !== intent.scope) return;
+    fleetNavigation = null;
+    if (!snapshot?.shipments.some(row => row.id === intent.entry)) {
+      server.revealShipment(null);
+      server.fleetSelection(null);
+      view.navigationNotice = snapshot ? 'Shipment unavailable or you no longer have access.' :
+        'Could not confirm shipment access. Open the shipment again.';
+      render(true);
+      $('#fleet-navigation-notice')?.focus();
+      return;
+    }
+    selectFleetShipment(intent.entry, true);
+    if (intent.timeline) {
+      evidence.action('open');
+      $('#fleet-evidence-heading')?.focus();
+    } else {
+      if (!sameShipment) TrackiumComponents.focusShipment(intent.entry);
+      $('#fleet-inspector-heading')?.focus({preventScroll:true});
+    }
   }
   async function changeShipmentStatus(id,status,confirmed = false) {
     const shipment = server.state.data?.shipments.find(row=>row.id === id);
@@ -1872,9 +1917,10 @@
       try { await server.disconnect(); } catch (error) { toast(error.message); }
     } else if (view === 'members') {
       const tenant = server.state.account?.tenant_id;
+      const scope = server.sessionScope();
       try {
         const { members } = await server.request('/v1/account/members');
-        if (tenant && server.state.account?.tenant_id === tenant) {
+        if (tenant && server.sessionScope() === scope) {
           companyMembers = members;
           companyMembersTenant = tenant;
           render();
@@ -1958,7 +2004,8 @@
       } else if (result.signed_in) {
         companyMembers = null;
         companyMembersTenant = null;
-        if (location.hash === entryRoute && page() !== 'map') location.hash = 'map';
+        if (location.hash === entryRoute && page() !== 'map' &&
+            (action !== 'login' || !pages.some(([id]) => entryRoute === '#' + id))) location.hash = 'map';
       } else if (action === 'register' || action === 'recover') {
         customerScreen = action === 'register' ? 'verify' : 'reset';
         render();
@@ -2152,10 +2199,12 @@
       d.pick = null;
     });
   }
-  function selectFleetShipment(id) {
+  function selectFleetShipment(id, preserveReveal = false) {
     const view = (serverViews.map ||= {});
     if ((view.shipment !== id || planner.draft?.shipment === null) && !planner.close()) return false;
-    if (view.shipment !== id) server.revealShipment(null);
+    fleetNavigation = null;
+    view.navigationNotice = null;
+    if (!preserveReveal) server.revealShipment(null);
     if (id && view.shipment !== id) view.fleetInspector = true;
     view.shipment = id;
     server.fleetSelection(id);
@@ -2355,23 +2404,13 @@
     $('#main').focus({ preventScroll: true });
     const intent = fleetEntry;
     fleetEntry = null;
-    if (page() === 'map' && intent?.session === server.state.session?.id && intent?.tenant === server.state.session?.tenant_id && intent) {
-      if (intent.entry === 'new') {
-        if (TrackiumRoutePlanner.allowed(server.state.session)) handlePlanner({dataset:{planner:'new'}});
-      } else {
-        server.fleetSelection(intent.entry);
-        server.revealShipment(intent.entry);
-        await server.refresh();
-        if (page() === 'map' && server.state.session?.id === intent.session && server.state.session?.tenant_id === intent.tenant &&
-            server.state.data?.shipments.some(row=>row.id === intent.entry)) {
-          selectFleetShipment(intent.entry);
-          if (intent.timeline) {
-            evidence.action('open');
-            $('#fleet-evidence-heading')?.focus();
-          } else TrackiumComponents.focusShipment(intent.entry);
-        }
-      }
-    } else if (lite && server.state.session?.customer) void server.refresh();
+    if (page() === 'map' && intent) await resolveFleetEntry(intent);
+    else {
+      if (fleetNavigation) server.revealShipment(null);
+      fleetNavigation = null;
+      if (serverViews.map) serverViews.map.navigationNotice = null;
+      if (lite && server.state.session?.customer) void server.refresh();
+    }
   });
   document.addEventListener('keydown', (event) => {
     const fullscreen = $('#fleet-v3[data-fullscreen="true"] #fleet-map-canvas');

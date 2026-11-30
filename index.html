@@ -48,7 +48,7 @@
         <button class="icon-button nav-close" id="nav-close" aria-label="Close navigation">
           ×
         </button>
-        <a class="brand" href="#dashboard" aria-label="Trackium Cargo home"
+        <a class="brand" id="workspace-home" href="#dashboard" aria-label="Trackium Cargo home"
           ><span class="brand-mark"
             ><img
               src="assets/v2/brand/mark.png"
@@ -107,6 +107,11 @@
             ><span class="avatar small">TC</span>
           </div>
         </header>
+        <div id="lite-company-context" class="lite-company-context" role="group" aria-label="Company context" hidden>
+          <strong id="lite-company-name"></strong>
+          <span id="lite-company-role"></span>
+          <a href="#settings">Company settings</a>
+        </div>
         <div id="demo-banner" class="demo-banner" hidden>
           <span
             ><strong>PREVIEW · STATIC DEMO</strong
@@ -123,7 +128,6 @@
           >
         </div>
         <main id="main" tabindex="-1"></main>
-        <nav class="lite-bottom-nav" id="lite-bottom-nav" aria-label="Quick navigation"></nav>
         <footer class="main-footer">
           <span
             ><span data-product-name>Trackium Core</span> <span class="footer-separator">/</span> Visibility with provenance</span
