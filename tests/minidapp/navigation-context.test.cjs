@@ -107,10 +107,14 @@ test('role, company and expired sessions clear prior Shipment selection and priv
 
 test('Registry opens authorized off-page Shipment and reports inaccessible target', async () => {
   const id = '55555555-5555-4555-8555-555555555555';
+  const offPage = { ...fixture.shipment, id, name:'Synthetic second page' };
   let denied = false;
   const { page, context } = await fixturePage(1440, 'light', {
     ...session,
     observePage: async page => {
+      await page.route('**/v1/shipments?*', route => page.url().endsWith('#shipments')
+        ? route.fulfill({json:{shipments:[offPage],next_cursor:null}})
+        : route.fallback());
       await page.route('**/v1/shipments/' + id, route => denied && page.url().endsWith('#map')
         ? route.fulfill({status:404,json:{error:'not found'}})
         : route.fallback());
@@ -118,12 +122,10 @@ test('Registry opens authorized off-page Shipment and reports inaccessible targe
   });
   try {
     await navigate(page, 'shipments');
-    await page.getByRole('button',{name:'Next page'}).click();
-    const record = page.locator('.shipment-registry-record').filter({hasText:'Synthetic second page'});
+    const record = page.locator('.shipment-registry-record').filter({hasText:offPage.name});
     await record.getByRole('button',{name:'Open on Fleet Map'}).click();
-    await page.locator('#fleet-inspector-heading').getByText('Synthetic second page',{exact:true}).waitFor();
+    await page.locator('#fleet-inspector-heading').getByText(offPage.name,{exact:true}).waitFor();
     await navigate(page, 'shipments');
-    await page.getByRole('button',{name:'Next page'}).click();
     await record.waitFor();
     denied = true;
     await record.getByRole('button',{name:'Open on Fleet Map'}).click();

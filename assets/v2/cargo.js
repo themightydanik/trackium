@@ -1068,7 +1068,7 @@
     if (changedIdentity) {
       const temporary = ['offline','unavailable','reconnecting'].includes(server.state.phase);
       if (!temporary || !planner.suspendSave(renderedIdentity)) planner.close(true);
-      if (!temporary && identity === 'unpaired') planner.discardSuspendedSave();
+      if (!temporary) planner.discardSuspendedSave(identity);
       stopDeviceLab();
       $('#detail-dialog').close();
       $('#dialog-content').innerHTML = '';
@@ -1193,7 +1193,7 @@
       renderedIdentity = identity;
       renderedPage = current;
     }
-    const navPages = lite && !state.demo
+    const navPages = lite
       ? [['dashboard', 'Overview'], ['map', 'Fleet Map'], ['shipments', 'Shipments'],
         ['events', 'Events'], ['proofs', 'Proofs'], ['devices', 'Devices'], ['settings', 'Settings']]
       : pages;
@@ -1524,7 +1524,7 @@
       $('#fleet-evidence-heading')?.focus();
     } else {
       if (!sameShipment) TrackiumComponents.focusShipment(intent.entry);
-      $('#fleet-inspector-heading')?.focus({preventScroll:true});
+      $('#fleet-inspector-heading')?.focus({preventScroll:!mobileNavigation.matches});
     }
   }
   async function changeShipmentStatus(id,status,confirmed = false) {

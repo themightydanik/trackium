@@ -1083,6 +1083,15 @@ test('New customer registers, adds a company and creates a shipment visible on t
   await page.getByLabel('Work email').fill('new@example.test');
   await page.getByLabel('Password', {exact:true}).fill('new browser fixture password');
   await page.getByRole('button', {name:'Sign in',exact:true}).click();
+  await page.getByRole('heading', {name:'Company settings',exact:true}).waitFor();
+  assert.equal(new URL(page.url()).hash, '#settings');
+  await page.getByLabel('Company name').fill('Second browser company');
+  await page.getByRole('button',{name:'Create company',exact:true}).click();
+  await page.locator('#lite-company-name').getByText('Second browser company',{exact:true}).waitFor();
+  await page.getByRole('link',{name:'Company settings',exact:true}).click();
+  await page.getByLabel('Company',{exact:true}).selectOption({label:'Northline Logistics'});
+  await page.getByRole('button',{name:'Switch company',exact:true}).click();
+  await page.locator('#lite-company-name').getByText('Northline Logistics',{exact:true}).waitFor();
   await page.getByRole('heading', {name:'Fleet Map',exact:true}).waitFor();
   assert.equal(new URL(page.url()).origin, origin);
   assert.deepEqual(failures,[]);
@@ -1175,7 +1184,8 @@ test('Closed demo preserves its login through promotion and enrolls a tracker fr
   await page.getByRole('textbox',{name:'Username'}).fill('trackium-demo');
   await page.getByLabel('Password',{exact:true}).fill(pilotPassword);
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
-  await page.getByRole('heading',{name:'Fleet Map',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Company settings',exact:true}).waitFor();
+  assert.equal(await page.locator('#lite-company-role').innerText(),'Owner · Demo workspace');
   await page.locator('#navigation a[href="#devices"]').click();
   const enrollment = page.getByRole('button',{name:'Register and bind tracker'});
   await enrollment.waitFor();
