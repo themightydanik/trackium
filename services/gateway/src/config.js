@@ -143,6 +143,7 @@ export function readConfig(env = process.env) {
     webRoot: env.WEB_ROOT,
     roadTiles: roadTilesConfig(env),
     vectorTiles: vectorTilesConfig(env),
+    shipmentEvidenceEnabled: env.LITE_SHIPMENT_EVIDENCE_ENABLED === 'true',
     shipmentCompletionEnabled: env.LITE_SHIPMENT_COMPLETION_ENABLED === 'true',
     shipmentOperationsEnabled: env.LITE_SHIPMENT_OPERATIONS_ENABLED === 'true',
     fieldAssignmentsEnabled: env.LITE_FIELD_ASSIGNMENTS_ENABLED === 'true',

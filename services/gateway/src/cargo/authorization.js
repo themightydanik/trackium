@@ -24,13 +24,17 @@ export function confineFieldSession(identity, path, method) {
 }
 
 export async function lockCustomerPrincipal(db, identity) {
+  return currentCustomerPrincipal(db,identity,true);
+}
+
+export async function currentCustomerPrincipal(db,identity,lock = false) {
   const { rows: [membership] } = await db.query(
     `SELECT m.assignment_epoch FROM customer_sessions s JOIN customer_members m
        ON m.account_id=s.account_id AND m.tenant_id=s.tenant_id
        JOIN customer_accounts a ON a.id=s.account_id
        WHERE s.id=$1 AND s.tenant_id=$2 AND s.account_id=$3 AND m.role=$4
          AND s.expires_at>clock_timestamp() AND a.verified_at IS NOT NULL
-       FOR SHARE OF s,m,a`,
+       ${lock ? 'FOR SHARE OF s,m,a' : ''}`,
     [identity.id, identity.tenant_id, identity.account_id, identity.role]);
   if (!membership) throw new ApiError(404, 'not found');
   return membership;

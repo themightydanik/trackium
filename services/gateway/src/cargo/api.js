@@ -3,6 +3,7 @@ import { ApiError, invalid, object, text, uuid } from '../telemetry/schema.js';
 import { reply, body, query } from '../telemetry/api.js';
 import { authorizeAssignmentOperation, authorizeShipmentOperations, confineFieldSession } from './authorization.js';
 import { createAssignments } from './assignments.js';
+import { createEvidenceTimeline, parseEvidenceCursor } from './evidence-timeline.js';
 import { createShipmentCompletion, parseCompletion } from './completion.js';
 import { createShipmentOperations, parseOperationalCommand } from './operations.js';
 import { MAX_BODY, parseCalculation } from '../routing/contract.js';
@@ -40,6 +41,7 @@ export function createCargoApi({
   const assignments = createAssignments(pool);
   const operations = createShipmentOperations(pool);
   const completion = createShipmentCompletion(pool);
+  const evidenceTimeline = createEvidenceTimeline(pool);
   const authenticate =
     suppliedAuthenticate ??
     (async (req) =>
@@ -210,6 +212,16 @@ export function createCargoApi({
           }
         }
         throw new ApiError(405, 'method not allowed');
+      }
+      const evidence = /^\/v1\/shipments\/([^/]+)\/evidence-timeline$/.exec(path);
+      if (evidence) {
+        authorizeShipmentOperations(identity,req.method,config.shipmentEvidenceEnabled,
+          Boolean(req.headers.authorization),{viewerRead:true});
+        if (req.method !== 'GET') throw new ApiError(405,'method not allowed');
+        const {limit} = query(url,['limit','cursor']);
+        if (url.searchParams.has('limit') && limit > 100) invalid('limit must be 1..100');
+        return reply(res,200,await evidenceTimeline(identity,uuid(evidence[1]),
+          parseEvidenceCursor(url.searchParams.get('cursor')),url.searchParams.has('limit') ? limit : 50));
       }
       const closure = /^\/v1\/shipments\/([^/]+)\/completion$/.exec(path);
       if (closure) {
