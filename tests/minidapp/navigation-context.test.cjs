@@ -129,6 +129,10 @@ test('Registry opens authorized off-page Shipment and reports inaccessible targe
     const record = page.locator('.shipment-registry-record').filter({hasText:offPage.name});
     await record.getByRole('button',{name:'Open on Fleet Map'}).click();
     await page.locator('#fleet-inspector-heading').getByText(offPage.name,{exact:true}).waitFor();
+    await navigate(page, 'events');
+    await page.evaluate(() => window.TrackiumResume());
+    await navigate(page, 'map');
+    await page.locator('#fleet-inspector-heading').getByText(offPage.name,{exact:true}).waitFor();
     await navigate(page, 'shipments');
     await record.waitFor();
     denied = true;

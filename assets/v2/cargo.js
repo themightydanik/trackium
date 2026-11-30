@@ -1088,7 +1088,8 @@
       fleet.shipment = server.fleetSelection();
       if (fleet.shipment) fleet.fleetInspector = true;
     }
-    if (fleet && !server.state.data.shipments.some(s => s.id === fleet.shipment) &&
+    if (fleet && server.state.data.workspaceRoute === 'map' &&
+        !server.state.data.shipments.some(s => s.id === fleet.shipment) &&
         !(planner.draft?.saved && fleet.shipment === planner.draft.shipment)) fleet.shipment = null;
     if (planner.draft && (!fleet || (fleet.shipment || null) !== planner.draft.shipment ||
         server.state.data.shipments.some(s => s.id === fleet.shipment && s.archived_at) ||
@@ -1496,7 +1497,7 @@
     }
     const view = (serverViews.map ||= {});
     if (view.shipment !== intent.entry && !planner.close()) return;
-    const sameShipment = view.shipment === intent.entry;
+    const sameShipment = view.shipment === intent.entry || server.fleetSelection() === intent.entry;
     fleetNavigation = intent;
     if (!planner.draft) view.shipment = null;
     if (!sameShipment) server.fleetSelection(null);

@@ -252,6 +252,7 @@
         csrf = session.csrf;
         state.data = {
           nativeWorkspace,
+          workspaceRoute: route,
           shipments: details,
           devices: deviceDetails,
           simulations: simulations.simulations,
