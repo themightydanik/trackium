@@ -1223,6 +1223,7 @@
       '<div class="lab-signal-flow" aria-label="Device observation path"><span>' + glyph('devices') +
       'Tracker</span><span>' + glyph('events') + 'Gateway receipt</span><span>' + glyph('map') +
       'Measurement history</span></div>' +
+      '<p>Packet receipt can be available without a map position. Cellular and Wi-Fi scan data do not provide a location on their own.</p>' +
       '<div class="form-actions">' +
       action('Read now', 'load-device-diagnostics', id) +
       action('Start monitoring', 'start-device-diagnostics', id) +
