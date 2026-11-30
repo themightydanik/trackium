@@ -93,8 +93,9 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
         csrf: 'test-only',
         simulation_enabled: false
       };
-    else if (/^\/v1\/shipments\/[^/]+\/operations$/.test(p)) {
-      const response = source.operations ? await source.operations(p,route.request().method(),route.request().postDataJSON(),
+    else if (/^\/v1\/shipments\/[^/]+\/(operations|completion)$/.test(p)) {
+      const handler = p.endsWith('/completion') ? source.completion : source.operations;
+      const response = handler ? await handler(p,route.request().method(),route.request().postDataJSON(),
         new URL(route.request().url()).searchParams) : {status:404,body:{error:'not found'}};
       if (response.abort) await route.abort('failed');
       else await route.fulfill({status:response.status || 200,json:response.body});

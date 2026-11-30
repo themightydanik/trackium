@@ -72,7 +72,7 @@
   });
   const serverViews = {};
   const planner = TrackiumRoutePlanner.create(server.request, () => render(true));
-  const operations = TrackiumShipmentOperations.create(server.request, () => render(true));
+  const operations = TrackiumShipmentOperations.create(server.request, () => render(true), () => server.refresh());
   let lifecycleScope;
   const lifecycle = TrackiumRouteLifecycle.create(server.request, () => render(true),
     (id,force) => server.watchRoadRoute(id,force), document.getElementById('route-confirmation'));
@@ -1881,6 +1881,7 @@
     event.preventDefault();
     const message = operations.submit(event.target);
     if (!message) $('#detail-dialog').close();
+    else if (message.dialog) openDialog(message.dialog);
     else {
       const error = event.target.querySelector('.fleet-operation-form-error');
       error.textContent = message;
