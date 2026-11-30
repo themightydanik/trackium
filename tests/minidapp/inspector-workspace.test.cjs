@@ -163,3 +163,56 @@ test('Road history stays open when a refresh pauses the suggested task', async (
     assert.equal(await page.locator('[data-inspector-next]').count(),0);
   } finally { await context.close(); }
 });
+
+test('Final handoff recommendation follows effective checkpoint progress and focuses the report control', async () => {
+  const [origin,destination] = points;
+  const intermediate = {...origin,id:'checkpoint-intermediate',name:'Transfer stop'};
+  const fleet = [{...shipment,checkpoints:[origin,intermediate,destination]}];
+  const accepted = {occurred_at:stamp};
+  const ready = {
+    [origin.id]:{arrival:accepted,departure:accepted},
+    [intermediate.id]:{arrival:accepted,departure:accepted},
+    [destination.id]:{arrival:accepted}
+  };
+  const handoff = {...arrival,id:'report-handoff',kind:'handoff',checkpoint:destination};
+  const handoffLabel = 'Prepare handoff report';
+  const cases = [
+    ['effective destination arrival', ready, {}, handoffLabel],
+    ['missing destination arrival', {...ready,[destination.id]:{}}, {}, 'Prepare arrival report'],
+    ['missing intermediate departure', {...ready,[intermediate.id]:{arrival:accepted}}, {}, 'Prepare departure report'],
+    ['pending report', ready, {pending_reports:1}, null],
+    ['open issue', ready, {open_issues:1}, null],
+    ['step requiring review', ready, {requires_review:{[intermediate.id]:{departure:accepted}}}, null],
+    ['accepted handoff', {...ready,[destination.id]:{arrival:accepted,handoff:accepted}}, {}, null],
+    ['submitted handoff', ready, {pending_reports:1}, 'Review pending operational report', [handoff], 'owner'],
+    ['viewer', ready, {}, null, [], 'viewer']
+  ];
+  for (const [name,checkpoints,projection,label,events = [],role = 'dispatcher'] of cases) {
+    const ops = snapshot(events,checkpoints);
+    Object.assign(ops.projection,projection);
+    let writes = 0;
+    const {page,context} = await fixturePage(390,'light',source({fleet,role,ops,
+      operations:(_path,method) => {
+        if (method === 'POST') writes++;
+        return {body:ops};
+      }
+    }));
+    try {
+      await select(page);
+      await page.getByRole('button',{name:'Refresh completion',exact:true}).waitFor();
+      if (role !== 'viewer')
+        await page.getByRole('button',{name:'Refresh activity',exact:true}).waitFor();
+      const next = page.locator('[data-inspector-next]');
+      if (label) await next.getByText(label,{exact:true}).waitFor();
+      else assert.equal(await next.count(),0,name);
+      if (label === handoffLabel) {
+        await next.click();
+        assert.equal(await page.evaluate(() => document.activeElement.id),'operation-handoff');
+        assert.equal(await page.locator('dialog[open]').count(),0);
+      } else {
+        assert.equal(await next.getByText(handoffLabel,{exact:true}).count(),0,name);
+      }
+      assert.equal(writes,0,name);
+    } finally { await context.close(); }
+  }
+});

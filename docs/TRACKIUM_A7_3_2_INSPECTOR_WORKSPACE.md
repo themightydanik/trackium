@@ -20,7 +20,7 @@ Orders are presentation choices. The recommendation moves focus to the existing 
 | Priority | Conditions and link target |
 | --- | --- |
 | 1. Pending review or open issue | An existing review control is available for the first eligible item in Gateway event order. Links to accept, confirm receipt, resolve, or reject as applicable. Historical closure permissions still govern terminal decisions. |
-| 2. Arrival or departure | The ready operational projection identifies the first incomplete step. Reports requiring review, open issues and incomplete history suppress this suggestion. The existing report form owns point selection and validation. |
+| 2. Arrival, departure or final handoff | The ready operational projection identifies the first incomplete step. Handoff follows an effective destination arrival and accepted preceding steps. Reports requiring review, open issues and incomplete history suppress this suggestion. The existing report form owns point selection and validation. |
 | 3. Proposed B3 revision | The existing approval control is eligible for the most recent pending revision and that revision is Proposed. Route activation and other revision actions stay in route context and history. |
 | 4. Normal completion | Existing completion eligibility allows standard or manual completion. Standard takes priority when both methods are available. |
 | Secondary only | Exceptional completion remains in Issues and completion, with its existing reason, exception category and acknowledgement. |

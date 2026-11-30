@@ -200,18 +200,23 @@
     // The projection identifies the next incomplete checkpoint. The existing
     // report form remains responsible for checkpoint selection and validation.
     const points = view.shipment.checkpoints ?? [];
+    const reportLabels = {arrival:'Prepare arrival report', departure:'Prepare departure report',
+      handoff:'Prepare handoff report'};
     let step;
     for (const [index, point] of points.entries()) {
       if (Object.keys(view.projection.requires_review?.[point.id] ?? {}).length) break;
       const accepted = view.projection.checkpoints[point.id] ?? {};
       if (!accepted.arrival) { step = 'arrival'; break; }
       if (index < points.length - 1 && !accepted.departure) { step = 'departure'; break; }
+      if (index === points.length - 1 && !accepted.handoff &&
+          !Object.values(view.projection.requires_review ?? {}).some(steps => Object.keys(steps).length))
+        step = 'handoff';
     }
     return {
       attention: decision && {id:'operation-' + decision + '-' + attention.id,
         label:decision === 'resolve' ? 'Resolve open issue' : 'Review pending operational report'},
       report: !view.next && !view.projection.pending_reports && !view.projection.open_issues &&
-        step && reportAvailable(view,step) && {id:'operation-' + step,label:step === 'arrival' ? 'Prepare arrival report' : 'Prepare departure report'},
+        step && reportAvailable(view,step) && {id:'operation-' + step,label:reportLabels[step]},
       completion
     };
   }
