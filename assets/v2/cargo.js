@@ -1117,8 +1117,9 @@
       comparison:fleet.lifecycle?.comparison?.routes, revisionDetail:fleet.lifecycle?.detail,draft:planner.draft,
       move:(index,coords,token) => { if (planner.draft?.token === token) planner.move(index,coords); },pick:planner.draft?.pick == null ? null : (coords,keyboard) => {
         const index = planner.draft.pick;
+        if (narrowFleet.matches) fleet.fleetSection = 'inspector';
         planner.pick(coords);
-        if (keyboard) $('[data-planner="pick"][data-index="' + index + '"]')?.focus();
+        if (keyboard || narrowFleet.matches) $('[data-planner="pick"][data-index="' + index + '"]')?.focus();
         document.querySelector('#fleet-planner-form')?.scrollIntoView({block:'nearest'});
       }} : null;
     const context = $('#lite-company-context');
@@ -1443,6 +1444,7 @@
         '<p>These readings are synthetic. No device authenticity, on-chain confirmation or real-time connectivity is asserted.</p></div>'
     );
   }
+  const narrowFleet = matchMedia('(max-width: 480px)');
   const mobileNavigation = window.matchMedia('(max-width: 760px)');
   function syncMenu() {
     const open = mobileNavigation.matches && $('#sidebar').classList.contains('open');
@@ -1502,6 +1504,7 @@
     if (!planner.draft) view.shipment = null;
     if (!sameShipment) server.fleetSelection(null);
     view.fleetInspector = true;
+    view.fleetSection = 'inspector';
     view.navigationNotice = 'Loading shipment…';
     server.revealShipment(intent.entry);
     render(true);
@@ -1570,12 +1573,30 @@
       if (type === 'inspect') lifecycle.inspect(value);
       else if (type === 'refresh') server.watchRoadRoute(lifecycle.view.shipment.id,true);
       else if (type === 'clear') lifecycle.clearComparison();
-      else if (type === 'fit') TrackiumComponents.focusMap('road-comparison');
+      else if (type === 'fit') {
+        if (narrowFleet.matches) $('[data-fleet-section="map"]')?.click();
+        TrackiumComponents.focusMap('road-comparison');
+        if (narrowFleet.matches) $('#workspace-map')?.focus();
+      }
       else lifecycle.ask(type,planner.draft,value);
       return;
     }
     if (target?.dataset.planner && page() === 'map' && TrackiumRoutePlanner.allowed(server.state.session)) {
       handlePlanner(target);
+      return;
+    }
+    if (target?.dataset.inspectorNext) {
+      const anchor = document.getElementById(target.dataset.inspectorNext);
+      const control = anchor?.matches('button') ? anchor : anchor?.querySelector('button');
+      if (control && !control.disabled) control.focus();
+      return;
+    }
+    if (target?.dataset.fleetSection && page() === 'map' && $('#fleet-v3')) {
+      const view = serverViews.map;
+      view.fleetSection = target.dataset.fleetSection;
+      if (view.fleetSection === 'inspector') view.fleetInspector = true;
+      if (view.fleetSection !== 'map' && planner.draft?.pick != null) planner.draft.pick = null;
+      render(true);
       return;
     }
     if (target?.dataset.fleetPanel && page() === 'map' && $('#fleet-v3')) {
@@ -1593,7 +1614,14 @@
     }
     if (target?.hasAttribute('data-fleet-fit')) {
       const id = serverViews.map?.shipment;
-      if (id) TrackiumComponents.focusShipment(id);
+      if (id) {
+        if (narrowFleet.matches) {
+          serverViews.map.fleetSection = 'map';
+          render(true);
+          $('#workspace-map')?.focus({preventScroll:true});
+        }
+        TrackiumComponents.focusShipment(id);
+      }
       return;
     }
     if (target?.hasAttribute('data-fleet-retry')) {
@@ -1602,6 +1630,7 @@
     }
     if (target?.dataset.fleetShipment) {
       if (!selectFleetShipment(target.dataset.fleetShipment)) return;
+      if (narrowFleet.matches) $('#fleet-inspector-heading')?.focus();
       const picker = $('#map-selection');
       if (picker) picker.value = 'shipment:' + target.dataset.fleetShipment;
       return;
@@ -2118,6 +2147,7 @@
       view.shipment = null;
       server.fleetSelection(null);
       view.fleetInspector = true;
+      view.fleetSection = 'inspector';
       if (matchMedia('(max-width: 1000px)').matches) view.fleetExplorer = false;
       planner.startNew();
       render(true);
@@ -2156,11 +2186,15 @@
     if (action === 'close') {
       if (planner.close()) {
         render(true);
-        $('[data-planner="import"]')?.focus();
+        ($('#fleet-inspector button[data-planner]:not([data-planner="new"])') || $('#fleet-inspector-heading'))?.focus();
       }
       return;
     }
     if (action === 'fit') {
+      if (narrowFleet.matches) {
+        view.fleetSection = 'map';
+        render(true);
+      }
       TrackiumComponents.focusMap('planner-preview');
       $('#workspace-map')?.focus();
       return;
@@ -2173,13 +2207,14 @@
     if (action === 'choose-address') {
       if (planner.selectAddress(index,Number(target.dataset.result))) {
         TrackiumComponents.focusMap('draft-stop:' + index);
-        $('#workspace-map')?.scrollIntoView({block:'nearest'});
+        if (!narrowFleet.matches) $('#workspace-map')?.scrollIntoView({block:'nearest'});
         $('[data-planner-name][data-index="' + index + '"]')?.focus({preventScroll:true});
       }
       return;
     }
     if (action === 'pick' && planner.draft.rows[index]) {
       planner.draft.pick = planner.draft.pick === index ? null : index;
+      if (planner.draft.pick !== null && narrowFleet.matches) view.fleetSection = 'map';
       render(true);
       if (planner.draft.pick !== null) {
         $('#workspace-map')?.focus({preventScroll:true});
@@ -2204,7 +2239,10 @@
     fleetNavigation = null;
     view.navigationNotice = null;
     if (!preserveReveal) server.revealShipment(null);
-    if (id && view.shipment !== id) view.fleetInspector = true;
+    if (id) {
+      view.fleetInspector = true;
+      view.fleetSection = 'inspector';
+    }
     view.shipment = id;
     server.fleetSelection(id);
     render(true);
@@ -2428,6 +2466,17 @@
           event.preventDefault();
           (event.shiftKey ? last : first).focus();
         }
+      }
+    }
+    if (!event.defaultPrevented && event.key === 'Escape' && narrowFleet.matches && $('#fleet-v3') &&
+        !document.querySelector('dialog[open]') && !$('#sidebar').classList.contains('open')) {
+      const view = serverViews.map;
+      const next = planner.draft?.pick != null ? 'inspector' : 'map';
+      if (view.fleetSection !== next) {
+        if (planner.draft?.pick != null) planner.draft.pick = null;
+        const control = $('[data-fleet-section="' + next + '"]');
+        control.click();
+        control.focus();
       }
     }
     if (event.key === 'Escape' && $('#sidebar').classList.contains('open')) {

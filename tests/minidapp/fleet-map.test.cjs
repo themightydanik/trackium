@@ -195,7 +195,7 @@ test('Fleet Map distinguishes missing, pending, unavailable and malformed geomet
         const marker = page.locator('.ux-route-stop').first();
         await marker.press('Enter');
         await page.locator('.leaflet-popup').getByRole('button',{name:'Select shipment'}).click();
-        await page.getByText(message,{exact:true}).waitFor();
+        await page.locator('.fleet-route-summary').getByText(message,{exact:true}).waitFor();
         assert.equal(await page.locator('.fleet-road-line').count(),0);
         if (source.roadError && process.env.TRACKIUM_A6_SCREENSHOTS)
           await page.screenshot({path:join(process.env.TRACKIUM_A6_SCREENSHOTS,'route-error.png'),fullPage:true});
@@ -204,7 +204,7 @@ test('Fleet Map distinguishes missing, pending, unavailable and malformed geomet
           source.roadError = null;
           source.road = revision;
           await page.getByRole('button',{name:'Retry route'}).click();
-          await page.locator('.fleet-road-line').waitFor();
+          await page.locator('.fleet-road-line').waitFor({state:'attached'});
         }
         source.phase = 401;
         await page.locator('.connection-state').waitFor();
@@ -237,8 +237,8 @@ test('selected physical history stays distinct from the latest fix and the activ
       await page.evaluate(() => { location.hash = '#map'; });
       await openFleetExplorer(page);
       await page.locator('.fleet-manifest-list button').first().click();
-      await page.locator('.fleet-road-line').waitFor();
-      await page.locator('.fleet-gps-breadcrumb').waitFor();
+      await page.locator('.fleet-road-line').waitFor({state:'attached'});
+      await page.locator('.fleet-gps-breadcrumb').waitFor({state:'attached'});
       await page.getByRole('button',{name:'Edit route'}).click();
       await page.getByRole('group',{name:'Origin'}).getByText('Enter coordinates',{exact:true}).click();
       assert.equal(await page.getByRole('textbox',{name:'Origin latitude'}).inputValue(),String(revision.stops[0].latitude));
@@ -247,6 +247,7 @@ test('selected physical history stays distinct from the latest fix and the activ
       assert.equal(await page.locator('.ux-device-position').count(),1);
       await page.getByRole('button',{name:'Return to fleet view'}).click();
       await page.getByText(/Approximate distance from active road/).waitFor();
+      await page.locator('[data-fleet-section="map"]').click();
       await page.locator('[data-fleet-layer="observed"]').uncheck();
       assert.equal(await page.locator('.fleet-gps-breadcrumb, .ux-device-position').count(),0);
       assert.equal(await page.locator('.fleet-road-line').count(),1);
@@ -255,7 +256,7 @@ test('selected physical history stays distinct from the latest fix and the activ
       await page.getByRole('button',{name:'Refresh',exact:true}).click();
       await refreshed;
       await page.locator('[data-fleet-layer="observed"]').check();
-      await page.locator('.fleet-gps-breadcrumb').waitFor();
+      await page.locator('.fleet-gps-breadcrumb').waitFor({state:'attached'});
       await page.locator('.ux-device-position').waitFor({state:'detached'});
       await page.getByText(/Approximate distance from active road/).waitFor({state:'detached'});
       assert.equal(await page.locator('.fleet-road-line').count(),1);
@@ -285,10 +286,11 @@ test('Fleet Map V3 panels and full screen keep one canvas and preserve selection
             state + '-' + theme + '.png')});
         };
         await map.evaluate(el => { window.v3Map = el; });
-        assert.equal(await explorer.getAttribute('aria-expanded'),String(!mobile));
+        if (mobile) assert.equal(await page.locator('[data-fleet-section="map"]').getAttribute('aria-pressed'),'true');
+        else assert.equal(await explorer.getAttribute('aria-expanded'),'true');
         await openFleetExplorer(page);
         await row.press('Enter');
-        await page.locator('.fleet-road-line').waitFor();
+        await page.locator('.fleet-road-line').waitFor({state:'attached'});
         await page.getByText('Shipment events',{exact:true}).click();
         await page.getByRole('heading',{name:'Recent shipment events'}).waitFor();
         assert.ok(await map.locator('.fleet-pin svg').count());
@@ -296,26 +298,24 @@ test('Fleet Map V3 panels and full screen keep one canvas and preserve selection
         const initialSize = await mapSize();
         assert.ok(initialSize[0] >= 240, 'the map retains usable width with both panels open');
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-        await explorer.click();
-        assert.equal(await row.isVisible(),false);
-        if (!mobile) {
+        if (mobile) {
+          assert.equal(await row.isVisible(),false);
+          assert.equal(await inspectorBody.isVisible(),true);
+          await capture('mobile-inspector');
+          await page.locator('[data-fleet-section="map"]').click();
+          await capture('mobile-map');
+        } else {
+          await explorer.click();
+          assert.equal(await row.isVisible(),false);
           assert.ok((await mapSize())[0] > initialSize[0]);
           await explorer.click();
           await page.getByRole('button',{name:'Fit shipment'}).click();
           await page.evaluate(() => window.scrollTo(0,0));
           await capture('desktop');
+          await inspector.click();
+          assert.equal(await inspectorBody.isVisible(),false);
         }
-        await inspector.click();
-        assert.equal(await inspectorBody.isVisible(),false);
         assert.equal(await row.getAttribute('aria-pressed'),'true');
-        if (mobile) {
-          await page.evaluate(() => window.scrollTo(0,0));
-          await capture('mobile-collapsed');
-          await page.locator('.fleet-sheet-toggle').tap();
-          assert.equal(await inspectorBody.isVisible(),true);
-          await page.locator('.fleet-context').evaluate(el => el.scrollIntoView({block:'end'}));
-          await capture('mobile-inspector');
-        }
         await fullscreen.focus();
         await fullscreen.press('Enter');
         await page.getByRole('dialog',{name:'Fleet map canvas'}).waitFor();
@@ -366,6 +366,7 @@ test('reload restores only the authorized selected shipment and its stored road 
         await page.getByText(stateName+' · v2',{exact:true}).first().waitFor();
         assert.equal((await road.getAttribute('d')).split('M').length-1,2);
         assert.equal(await page.getByRole('button',{name:'Go to Kyiv — Zhytomyr'}).count(),0);
+        if (width <= 390) await page.locator('[data-fleet-section="map"]').click();
         await page.evaluate(() => scrollTo(0,0));
         assert.ok(await page.evaluate(() => {
           const map = document.querySelector('#workspace-map');
@@ -375,8 +376,10 @@ test('reload restores only the authorized selected shipment and its stored road 
             Math.min(innerHeight,bounds.bottom)-Math.max(0,bounds.top) >= 180;
         }));
         if (process.env.TRACKIUM_A6_SCREENSHOTS) {
-          await page.getByRole('button',{name:'Fit shipment'}).click();
+          if (width > 390) await page.getByRole('button',{name:'Fit shipment'}).click();
+
           await page.screenshot({path:join(process.env.TRACKIUM_A6_SCREENSHOTS,'restored-'+width+'-'+theme+'.png'),fullPage:true});
+          if (width <= 390) await page.locator('[data-fleet-section="inspector"]').click();
           await page.getByRole('button',{name:'Shipment details',exact:true}).last().click();
           await page.locator('#detail-dialog').waitFor();
           if (width===1440) await page.screenshot({path:join(process.env.TRACKIUM_A6_SCREENSHOTS,'shipment-details.png')});

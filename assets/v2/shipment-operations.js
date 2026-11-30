@@ -81,7 +81,8 @@
     ];
   }
 
-  function completionPanel(view, routeState) {
+  function completionPanel(view) {
+    if (!view) return '';
     const {completion:s,completionPhase:phase} = view;
     const header = '<section class="fleet-operations fleet-completion" aria-labelledby="fleet-completion-heading">' +
       '<h3 id="fleet-completion-heading">Shipment completion</h3>';
@@ -106,14 +107,14 @@
       '<p>' + corroboration(receipt.telemetry_corroborated) + '</p>' +
       (receipt.exception_category ? '<p>Exception · ' + escape(categories[receipt.exception_category]) + '</p>' : '') +
       (receipt.actor_account_id ? '<p>Closure authorized by ' + escape(C.label(receipt.actor_role)) +
-        ' · ' + escape(receipt.actor_account_id) + '</p>' : '') +
+        '</p><details><summary>Closure actor reference</summary><p>' +
+        escape(receipt.actor_account_id) + '</p></details>' : '') +
       (receipt.reason ? '<p>Operator reason · ' + escape(receipt.reason) + '</p>' : '') +
       (Array.isArray(receipt.accepted_evidence) ? '<h4>Evidence at closure</h4>' + evidence(view,receipt) +
         '<details><summary>Cargo event references</summary><p>Audit references. Proof verification is separate.</p><ul>' +
         (receipt.cargo_event_ids || []).map(id => '<li>' + escape(id) + '</li>').join('') + '</ul></details>' : '') +
       '</details>' : '<p>No recorded closure receipt.</p>';
-    return header + '<p class="fleet-operations-states"><span>Cargo · ' + escape(C.label(s.cargo_status)) +
-      '</span><span>B3 road route · ' + escape(routeState) + '</span></p>' + facts +
+    return header + facts +
       (!receipt && Array.isArray(s.unmet_conditions) ? '<p>' + corroboration(s.telemetry_corroborated) + '</p>' : '') +
       history + feedback + '<div class="fleet-operation-actions">' +
       (!view.pending ? availableMethods(view).map(method => button('complete',methods[method] + ' completion',method)).join('') : '') +
@@ -174,16 +175,70 @@
     return ['reject'];
   }
 
-  function render(view, routeState) {
-    if (!view) return '';
-    return completionPanel(view,routeState) + (canRead(view.session) ? activity(view,routeState) : '');
+  function reportAvailable(view, kind) {
+    const count = view.shipment.checkpoints?.length ?? 0;
+    return active(view) && !view.pending && !view.loading &&
+      (kind === 'issue' || count > (kind === 'departure' ? 1 : 0));
   }
 
-  function activity(view, routeState) {
-    const {shipment, phase, projection, events, message, pending} = view;
-    const header = '<section class="fleet-operations" aria-labelledby="fleet-operations-heading"><h3 id="fleet-operations-heading">Operational Activity</h3>' +
-      '<p class="fleet-operations-states"><span>Cargo · ' + escape(C.label(shipment.status)) +
-      '</span><span>B3 road route · ' + escape(routeState) + '</span></p>';
+  function decisionIndex(events) {
+    return new Map(events.filter(event => event.report_id).map(event => [event.report_id,event]));
+  }
+
+  function recommendations(view) {
+    if (!view || !canRead(view.session)) return {};
+    if (view.pending || view.loading || view.completionLoading) return {paused:true};
+    if (view.phase === 'ready' && view.completionPhase === 'ready' && !aligned(view))
+      return {paused:true,stale:true};
+    const method = availableMethods(view).find(value => value !== 'exceptional');
+    const completion = method && {id:'operation-complete-' + method,label:'Review ' + method + ' completion'};
+    if (view.phase !== 'ready') return {completion};
+    const decisions = decisionIndex(view.events);
+    const attention = view.events.find(event => actionsFor(view,event,decisions).some(kind =>
+      ['accept','confirm_receipt','resolve','reject'].includes(kind)));
+    const decision = attention && actionsFor(view,attention,decisions)[0];
+    // The projection identifies the next incomplete checkpoint. The existing
+    // report form remains responsible for checkpoint selection and validation.
+    const points = view.shipment.checkpoints ?? [];
+    const reportLabels = {arrival:'Prepare arrival report', departure:'Prepare departure report',
+      handoff:'Prepare handoff report'};
+    let step;
+    for (const [index, point] of points.entries()) {
+      if (Object.keys(view.projection.requires_review?.[point.id] ?? {}).length) break;
+      const accepted = view.projection.checkpoints[point.id] ?? {};
+      if (!accepted.arrival) { step = 'arrival'; break; }
+      if (index < points.length - 1 && !accepted.departure) { step = 'departure'; break; }
+      if (index === points.length - 1 && !accepted.handoff &&
+          !Object.values(view.projection.requires_review ?? {}).some(steps => Object.keys(steps).length))
+        step = 'handoff';
+    }
+    return {
+      attention: decision && {id:'operation-' + decision + '-' + attention.id,
+        label:decision === 'resolve' ? 'Resolve open issue' : 'Review pending operational report'},
+      report: !view.next && !view.projection.pending_reports && !view.projection.open_issues &&
+        step && reportAvailable(view,step) && {id:'operation-' + step,label:reportLabels[step]},
+      completion
+    };
+  }
+
+  function progress(view) {
+    if (view?.phase !== 'ready' || !canRead(view.session)) return '';
+    const points = view.shipment.checkpoints || [];
+    if (!points.length) return '';
+    return '<h4>Accepted operational progress</h4><ul class="fleet-operation-progress" aria-label="Checkpoint operational progress">' +
+      points.map((point, index) => {
+        const steps = view.projection.checkpoints[point.id] ?? {};
+        const step = Object.keys(view.projection.requires_review?.[point.id] ?? {}).length ? 'Requires review' :
+          steps.handoff ? 'Receipt confirmed' : steps.departure ? 'Departure accepted' :
+          steps.arrival ? 'Arrival accepted' : 'Awaiting accepted arrival';
+        return '<li><span>' + (index + 1) + '. ' + escape(point.name) + '</span><small>' + step + '</small></li>';
+      }).join('') + '</ul>';
+  }
+
+  function activity(view) {
+    if (!view || !canRead(view.session)) return {};
+    const {phase, projection, events, message, pending} = view;
+    const header = '<section class="fleet-operations" aria-labelledby="fleet-operations-heading"><h4 id="fleet-operations-heading">Operational Activity</h4>';
     const feedback = '<p role="status" class="fleet-operation-message"' + (!message ? ' hidden' : '') + '>' + escape(message) + '</p>';
     const refresh = button('refresh','Refresh activity');
     const recovery = pending && view.pendingChannel !== 'completion' ? '<p>' + (view.sending ? 'Submitting operation…' :
@@ -192,28 +247,21 @@
     if (phase !== 'ready') {
       const state = {loading:'Loading operational activity…',unavailable:'Operational activity is unavailable for this shipment.',
         denied:'You do not have permission to view operational activity.',error:'Operational activity could not be loaded.'};
-      return header + feedback + '<p role="status">' + state[phase] + '</p>' + (phase !== 'loading' ? refresh : '') + recovery + '</section>';
+      return {panel:header + feedback + '<p role="status">' + state[phase] + '</p>' + (phase !== 'loading' ? refresh : '') + recovery + '</section>'};
     }
-    const points = shipment.checkpoints || [];
-    const progress = points.map((point, index) => {
-      const steps = projection.checkpoints[point.id] ?? {};
-      const step = Object.keys(projection.requires_review?.[point.id] ?? {}).length ? 'Requires review' :
-        steps.handoff ? 'Receipt confirmed' : steps.departure ? 'Departure accepted' :
-        steps.arrival ? 'Arrival accepted' : 'Awaiting accepted arrival';
-      return '<li><span>' + (index + 1) + '. ' + escape(point.name) + '</span><small>' + step + '</small></li>';
-    }).join('');
-    const reports = active(view) && !pending && !view.loading ? reportKinds
-      .filter(kind => kind === 'issue' || (kind === 'departure' ? points.length > 1 : points.length)).map(kind => button(kind,types[kind])).join('') : '';
+    const reports = reportKinds.filter(kind => reportAvailable(view,kind)).map(kind => button(kind,types[kind])).join('');
     const eventVersions = new Map(events.map(event => [event.id,event.version]));
-    const decisions = new Map(events.filter(event => event.report_id).map(event => [event.report_id,event]));
+    const decisions = decisionIndex(events);
     const reviewIds = new Set(Object.values(projection.requires_review ?? {}).flatMap(steps =>
       Object.values(steps).flatMap(step => [step.decision_id,step.report_id])));
-    const history = events.slice().reverse().map(event => {
+    const history = [], queue = [];
+    for (const event of events.slice().reverse()) {
       const status = decisions.get(event.id)?.outcome ?? event.outcome;
       const currentStatus = status === 'accepted' && reviewIds.has(event.id) ?
         'Previously accepted · Requires review' : outcomes[status] || status;
       const attention = status === 'pending_review' && event.review_flags?.length;
-      return '<li data-view-key="operation:' + escape(event.id) + '"><div><strong>' + escape(labels[event.kind] || event.kind) +
+      const controls = !view.loading ? actionsFor(view,event,decisions) : [];
+      const entry = '<li data-view-key="operation:' + escape(event.id) + '"><div><strong>' + escape(labels[event.kind] || event.kind) +
         '</strong> · ' + escape(currentStatus) + (attention ? ' · Requires attention' : '') +
         '</div><small>' + (event.expected_cargo_sequence != null && receiptPredates(view,event) ?
           'Historical disposition' : event.report_id ? 'Decision' : 'Reported') +
@@ -226,16 +274,20 @@
         (attention ? '<p>' + event.review_flags.map(flag => escape(flags[flag] || flag)).join(' · ') + '</p>' : '') +
         (event.report_id ? '<small>' + (event.kind === 'invalidate' ? 'Accepted decision #' : 'Original report #') +
           (eventVersions.get(event.report_id) ?? '—') + '</small>' : '') + '</details>' +
-        '<div class="fleet-operation-actions">' + (!view.loading ? actionsFor(view,event,decisions)
-          .map(kind => button(kind,types[kind],event.id)).join('') : '') + '</div></li>';
-    }).join('');
-    return header + '<p>' + projection.pending_reports + ' pending reports · ' + projection.open_issues + ' open issues</p>' +
-      feedback + (progress ? '<ul class="fleet-operation-progress" aria-label="Checkpoint operational progress">' + progress + '</ul>' : '') +
+        '<div class="fleet-operation-actions">' + controls
+          .map(kind => button(kind,types[kind],event.id)).join('') + '</div></li>';
+      (status === 'pending_review' || controls.length || reviewIds.has(event.id) ? queue : history).push(entry);
+    }
+    const panel = header + '<p>' + projection.pending_reports + ' pending reports · ' + projection.open_issues + ' open issues</p>' +
+      feedback +
       '<div class="fleet-operation-actions">' + reports + (view.loading ? '<span role="status">Refreshing activity…</span>' : refresh) +
       '</div>' + recovery + (active(view) ? '' : '<p>Read-only shipment history.</p>') +
-      (history ? '<ol class="fleet-operation-history" aria-label="Operational history">' + history + '</ol>' : '<p>No operational reports yet.</p>') +
+      (queue.length ? '<ol class="fleet-operation-history" aria-label="Operational work queue">' + queue.join('') + '</ol>' : '') +
+      (!history.length && !queue.length ? '<p>No operational reports yet.</p>' : '') +
       (view.next != null && !view.loading ? '<p>Load the remaining history to review reports.</p>' +
         button('more','Load more activity') : '') + '</section>';
+    return {panel, history:history.length ? '<details data-view-key="operation-history"><summary>Operational history</summary>' +
+      '<ol class="fleet-operation-history" aria-label="Operational history">' + history.join('') + '</ol></details>' : ''};
   }
 
   function receiptPredates(view,event) {
@@ -395,6 +447,8 @@
         if (!shipment || !(canRead(session) || (session?.customer && !session.demo && session.role === 'viewer' && session.tenant_id))) return;
         current = records.get(shipment.id);
         if (!current) {
+          for (const previous of records.values()) previous.controller.abort();
+          records.clear();
           const view = {shipment,session,token:++token,phase:'loading',completionPhase:'loading',controller:new AbortController()};
           records.set(shipment.id,view);
           current = view;
@@ -479,5 +533,5 @@
       }
     };
   }
-  window.TrackiumShipmentOperations = {create,render};
+  window.TrackiumShipmentOperations = {create,activity,completionPanel,progress,recommendations};
 })();

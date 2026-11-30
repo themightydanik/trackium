@@ -626,8 +626,7 @@
     };
     const routeNotes = arr(calc?.warnings).filter(key => Object.hasOwn(warnings,key))
       .map(key => '<p class="fleet-warning">' + warnings[key] + '</p>').join('');
-    return '<div class="fleet-summary"><span class="badge">' + roadStateLabel(revision.state) + ' · v' + esc(revision.version) + '</span>' +
-      '<span>' + (calc?.profile === 'truck' ? 'Truck' : calc?.profile === 'auto' ? 'Passenger car' : 'Profile unavailable') +
+    return '<div class="fleet-summary"><span>' + (calc?.profile === 'truck' ? 'Truck' : calc?.profile === 'auto' ? 'Passenger car' : 'Profile unavailable') +
       '</span></div><dl class="fleet-estimates"><div><dt>Distance</dt><dd>' + distance +
       '</dd></div><div><dt>Estimated duration</dt><dd>' + duration + '</dd></div></dl>' +
       (stops.length ? '<details><summary>Calculated route stops · ' + stops.length + '</summary><ol class="fleet-stops" aria-label="Calculated route stops">' + stops.map((point, index) =>
@@ -735,44 +734,90 @@
         shipmentStatus(s,state,s === selected && policyManaged) + '</div>').join('') : '<p>' +
         (data.shipments.length ? 'No shipments match these filters.' : 'No shipments on this page.') + '</p>') + '</div>' +
       C.pagination('shipments',state) + '</aside>';
+    const operations = root.TrackiumShipmentOperations;
+    const lifecycle = root.TrackiumRouteLifecycle;
+    const activity = operations.activity(view.operations);
+    const {attention,report,completion,paused,stale} = operations.recommendations(view.operations);
+    const next = !view.planner && !paused && (attention || report || lifecycle.recommendedReview(view.lifecycle) || completion);
+    const routeHistory = view.lifecycle ? '<details class="fleet-history" data-view-key="fleet-history"><summary>Route history</summary>' +
+      lifecycle.render(view.lifecycle) + '</details>' : '';
+    const section = view.fleetSection || (view.fleetInspector ? 'inspector' : 'map');
+    const revision = road?.displayRevision ?? road?.revision;
+    const roadLabel = revision ? roadStateLabel(revision.state) + ' · v' + revision.version :
+      ({none:'No saved road route',pending:'No active revision',changed:'Refreshing',
+        unavailable:'Unavailable'})[road?.status] || (state.session.customer ? 'Loading' : 'Company sign-in required');
+    const observation = linked && C.reportedPosition(linked);
+    const observedAt = Date.parse(observation?.occurred_at);
+    const source = observation && (observation.trust === 'synthetic' ? 'Synthetic' :
+      observation.trust === 'unverified' ? 'Unverified' : C.label(observation.trust || 'unknown'));
+    const context = selected ? '<dl class="inspector-context">' +
+      '<div><dt>Cargo status</dt><dd>' + shipmentStatus(selected,state,policyManaged) +
+      (selected.archived_at ? ' ' + badge('Archived') : '') + '</dd></div>' +
+      '<div><dt>B3 road route</dt><dd>' + esc(roadLabel) + '</dd></div>' +
+      (linked ? '<div><dt>Assigned device</dt><dd>' + esc(linked.registry.label) + '</dd></div>' +
+        '<div><dt>Device observation</dt><dd>' + (Number.isFinite(observedAt)
+          ? esc([source,Date.now() - observedAt > 15 * 60000 ? 'Stale' : 'Recent'].join(' · ')) +
+            '<br><time datetime="' + esc(observation.occurred_at) + '">' + date(observation.occurred_at) + '</time>'
+          : 'No timestamped location observation') + '</dd></div>' : '') + '</dl>' : '';
+    const mobileSwitch = (key,title,id) => '<button type="button" class="button secondary" data-fleet-section="' + key +
+      '" aria-controls="' + id + '" aria-pressed="' + (section === key) + '">' + title + '</button>';
     return '<div class="fleet-map-workspace fleet-v3" id="fleet-v3"' +
       ' data-explorer="' + (view.fleetExplorer ?? 'auto') + '" data-inspector="' + (view.fleetInspector ?? 'auto') +
-      '" data-fullscreen="' + fullscreen + '"><div class="fleet-command">' +
+      '" data-workspace-section="' + section + '" data-fullscreen="' + fullscreen + '"><div class="fleet-command">' +
       panelToggle('explorer','Fleet Explorer','panel-left',view.fleetExplorer ?? !matchMedia('(max-width: 1000px)').matches) +
       panelToggle('inspector','Shipment Inspector','panel-right',view.fleetInspector ?? !matchMedia('(max-width: 1000px)').matches) +
-      (planner.allowed(state.session) ? newShipment : '') + '</div>' +
+      '<div class="fleet-section-switch" role="group" aria-label="Fleet workspace">' +
+      mobileSwitch('explorer','Explorer','fleet-explorer') + mobileSwitch('map','Map','fleet-map-canvas') +
+      mobileSwitch('inspector','Inspector','fleet-inspector') + '</div>' +
+      (planner.allowed(state.session) ? newShipment : '') +
+      (selected ? '<p class="fleet-selection-caption"><strong>' + esc(selected.name) + '</strong> <span>· ' +
+        esc(C.label(selected.status)) + (selected.archived_at ? ' · Archived' : '') + '</span></p>' : '') + '</div>' +
       explorer + canvas +
       '<section class="fleet-context" id="fleet-inspector" aria-label="Shipment context">' +
       '<header><div><h2 id="fleet-inspector-heading" tabindex="-1">' + (selected ? esc(selected.name) : 'Shipment Inspector') + '</h2>' +
-      (selected ? shipmentStatus(selected,state,policyManaged) : '') +
+      context +
       '</div><button type="button" class="button secondary fleet-sheet-toggle" data-fleet-panel="inspector" ' +
       'aria-controls="fleet-inspector-body" aria-expanded="' + (view.fleetInspector ?? !matchMedia('(max-width: 1000px)').matches) +
       '">Details</button></header><div id="fleet-inspector-body">' +
       (view.navigationNotice ? '<p id="fleet-navigation-notice" role="status" tabindex="-1">' +
         esc(view.navigationNotice) + '</p>' : '') +
       (view.planner ? planner.render(view.planner,
-        root.TrackiumRouteLifecycle.proposal(view.lifecycle,view.planner),data.devices,road?.revision) :
-      (selected ? '<div class="fleet-context-actions">' +
+        lifecycle.proposal(view.lifecycle,view.planner),data.devices,road?.revision) + lifecycle.nextAction(view.lifecycle) + routeHistory :
+      selected ? (next ? '<section class="inspector-next" data-view-key="inspector-next" aria-labelledby="fleet-next-heading">' +
+        '<h3 id="fleet-next-heading">Next action</h3><button type="button" class="button primary" data-inspector-next="' +
+        esc(next.id) + '">' + esc(next.label) + '</button></section>' : stale
+          ? '<p role="status">Activity and completion are out of sync. Refresh completion to see the next action.</p>' : '') +
+      '<section class="inspector-section" data-view-key="inspector-route" aria-labelledby="fleet-route-heading"><h3 id="fleet-route-heading">Route and checkpoints</h3>' +
+      '<div class="fleet-context-actions">' +
         (!selected.archived_at && planner.allowed(state.session) ?
           '<button type="button" class="button" data-planner="' +
           (C.roadGeometry(road?.revision) ? 'active' : 'import') + '">Edit route</button>' : '') +
-        '<button class="button secondary" type="button" data-fleet-fit>Fit shipment</button>' +
-        action('Shipment details','view-shipment',selected.id) +
+        '<button class="button secondary" type="button" data-fleet-fit>Fit shipment</button></div>' +
+      lifecycle.nextAction(view.lifecycle) +
+      '<div class="fleet-route-summary"><h4>Road route</h4>' + fleetRoute(road,selected,state.session.customer) + '</div>' +
+      shipmentDisclosure('Planned checkpoints',
+        checkpointList(arr(selected.checkpoints?.length ? selected.checkpoints : selected.route))) + operations.progress(view.operations) +
+      (linked ? movement : '') +
+      (!selected.archived_at && planner.allowed(state.session)
+        ? shipmentDisclosure('Route editing options','<button type="button" class="button secondary" data-planner="blank">Start blank route</button>') : '') +
+      routeHistory + '</section>' +
+      (view.operations ? '<section class="inspector-section" data-view-key="inspector-issues" aria-labelledby="fleet-issues-heading">' +
+        '<h3 id="fleet-issues-heading">Issues and completion</h3>' + (activity.panel || '') +
+        operations.completionPanel(view.operations) + '</section>' : '') +
+      '<section class="inspector-section" data-view-key="inspector-history" aria-labelledby="fleet-history-heading"><h3 id="fleet-history-heading">History and details</h3>' +
+      root.TrackiumEvidenceTimeline.render(view.evidence) + (activity.history || '') +
+      (events ? shipmentDisclosure('Shipment events',events) : '') +
+      shipmentDisclosure('Technical details', (linked ? deviceFacts(linked) +
+        action('Device details','view-device',linked.registry.id) : '') + fields([
+          ['Shipment reference', selected.id], ['Created', selected.created_at ? date(selected.created_at) : undefined],
+          ['Last updated', selected.updated_at ? date(selected.updated_at) : undefined]
+        ])) +
+      '<div class="fleet-context-actions">' + action('Shipment details','view-shipment',selected.id) +
         (selected.status === 'draft' && !selected.archived_at && planner.allowed(state.session) ?
           '<button type="button" class="button secondary" data-planner="edit-shipment">Edit draft</button>' : '') +
-        shipmentWorkspaceActions(selected,state) + '</div>' : '') +
-      '<div class="fleet-route-summary"><h3>Road route</h3>' + fleetRoute(road,selected,state.session.customer) +
-      '</div>' + root.TrackiumShipmentOperations.render(view.operations,routeState ?
-        roadStateLabel(routeState) : ({none:'No saved route',pending:'No active revision',
-          unavailable:'Unavailable',changed:'Refreshing'})[road?.status] ?? 'Loading') + root.TrackiumEvidenceTimeline.render(view.evidence) + (selected ? shipmentDisclosure('Planned checkpoints',
-        checkpointList(arr(selected.checkpoints?.length ? selected.checkpoints : selected.route))) : '') +
-      (linked ? shipmentDisclosure('Assigned device · ' + linked.registry.label,deviceFacts(linked)) + movement : '') +
-      (events ? shipmentDisclosure('Shipment events',events) : '')) +
-      (selected && !view.planner && !selected.archived_at && planner.allowed(state.session)
-        ? shipmentDisclosure('Route editing options','<button type="button" class="button secondary" data-planner="blank">Start blank route</button>') : '') +
-      root.TrackiumRouteLifecycle.nextAction(view.lifecycle) +
-      (view.lifecycle ? '<details class="fleet-history" data-view-key="fleet-history"><summary>Route history</summary>' +
-        root.TrackiumRouteLifecycle.render(view.lifecycle) + '</details>' : '') + '</div></section>' +
+        shipmentWorkspaceActions(selected,state) + '</div></section>' :
+      '<p>Select a shipment in Fleet Explorer to see its status and available actions.</p>') +
+      '</div></section>' +
       '<details class="fleet-directory"><summary>Device observations · ' + data.devices.length + '</summary>' +
       (data.devices.length ? '<ul class="geo-directory">' + data.devices.map(d =>
         '<li data-view-key="geo:' + esc(d.registry.id) + '"><span class="ops-glyph">' + glyph('devices') +

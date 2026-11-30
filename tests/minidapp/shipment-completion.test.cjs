@@ -229,7 +229,12 @@ test('accepted decision invalidation and terminal disposition use both versions'
           await dialog.getByLabel('Note',{exact:false}).fill('Corrected checkpoint identity.');
         }
         await dialog.getByRole('button',{name:action,exact:true}).click();
-        await activity.getByText(archived ? 'Historical disposition' : 'Requires review',{exact:!archived}).first().waitFor();
+        if (archived) {
+          await page.getByText('Operational history',{exact:true}).click();
+          await page.getByText('Historical disposition').first().waitFor();
+        } else {
+          await page.getByRole('list',{name:'Checkpoint operational progress'}).getByText('Requires review',{exact:true}).waitFor();
+        }
         assert.equal(command.expected_version,4);
         assert.equal(command.expected_cargo_sequence,'7');
         assert.equal(command.report_id,archived ? issue.id : accept.id);

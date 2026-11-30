@@ -97,6 +97,7 @@ test('dispatcher previews multi-leg road plans without changing the fleet at fou
         assert.equal(await map.locator('.ux-device-position').count(),1);
         assert.equal(await map.locator('.fleet-road-line').count(),1);
         await page.getByRole('button',{name:'Fit preview'}).click();
+        if (width <= 390) await page.locator('[data-fleet-section="inspector"]').click();
         await result.getByText('Maneuvers',{exact:true}).click();
         await result.getByText('<<Continue safely>>',{exact:true}).first().waitFor();
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
