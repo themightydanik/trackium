@@ -1219,7 +1219,7 @@ test('Closed demo preserves its login through promotion and enrolls a tracker fr
   await page.setViewportSize({width:390,height:860});
   await page.getByRole('button',{name:'Open navigation'}).click();
   await page.locator('#navigation a[href="#devices"]').click();
-  assert.equal(await page.locator('#navigation a[href="#devices"]').getAttribute('aria-current'),'page');
+  await page.locator('#navigation a[href="#devices"][aria-current="page"]').waitFor({state:'attached'});
   const pendingTracker = row.getByText('No decoded telemetry',{exact:true});
   await pendingTracker.waitFor();
   await row.getByRole('button',{name:'Device details'}).click();

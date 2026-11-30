@@ -129,7 +129,10 @@ test('proposal confirmation, retry and repeated clicks use one logical operation
       assert.equal(await page.getByRole('button',{name:/Approve v|Activate v/}).count(),0);
       source.role = 'viewer';
       await page.getByRole('button',{name:'Refresh',exact:true}).click();
+      await page.locator('#lite-company-role').getByText('Viewer · Customer workspace',{exact:true}).waitFor();
       await page.locator('.fleet-planner').waitFor({state:'detached'});
+      assert.equal(await page.locator('#fleet-inspector-heading').innerText(),'Shipment Inspector');
+      await select(page);
       await page.locator('.lifecycle-revisions').getByText('v1 · Proposed',{exact:true}).waitFor({state:'attached'});
       assert.equal(await page.getByRole('region',{name:'Revision details'}).count(),0);
     } finally { await context.close(); }
