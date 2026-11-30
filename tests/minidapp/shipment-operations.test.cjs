@@ -75,7 +75,7 @@ test('Fleet Inspector submits exact operational retries, refreshes a conflict an
       await panel.getByRole('button',{name:'Accept report'}).click();
       await page.getByRole('dialog',{name:'Accept report'}).getByRole('button',{name:'Accept report'}).click();
       await panel.getByText(/Review the refreshed activity/).waitFor();
-      await panel.getByText('Arrival accepted',{exact:true}).waitFor();
+      await page.getByRole('list',{name:'Checkpoint operational progress'}).getByText('Arrival accepted',{exact:true}).waitFor();
       assert.equal(payloads.length,3);
       assert.equal(payloads[2].kind,'review');
       assert.equal(payloads[2].decision,'accept');
@@ -83,7 +83,8 @@ test('Fleet Inspector submits exact operational retries, refreshes a conflict an
       assert.equal(payloads[2].expected_version,1);
       assert.equal(await panel.getByRole('button',{name:'Retry original command'}).count(),0);
       assert.ok(await map.evaluate(el=>el===window.opsMap[0] && el.style.transform===window.opsMap[1]));
-      assert.equal(await panel.getByText('Manual — User',{exact:false}).count(),3);
+      await page.getByText('Operational history',{exact:true}).click();
+      assert.equal(await page.getByText('Manual — User',{exact:false}).count(),3);
       assert.equal(await panel.getByText(/GPS|verified|proof/i).count(),0);
       await panel.getByRole('button',{name:'Report issue'}).click();
       await page.getByRole('dialog',{name:'Report issue'}).getByRole('button',{name:'Submit report'}).click();
@@ -127,7 +128,7 @@ test('Fleet Inspector operational history respects roles, archive and tenant swi
         }
         await panel.getByText('2 pending reports · 1 open issues').waitFor();
         await panel.getByText('Departure · Pending review · Requires attention',{exact:true}).waitFor();
-        await panel.getByText('Arrival accepted',{exact:true}).waitFor();
+        await page.getByRole('list',{name:'Checkpoint operational progress'}).getByText('Arrival accepted',{exact:true}).waitFor();
         assert.equal(await panel.getByRole('button',{name:'Report arrival'}).count(),archived ? 0 : 1);
         assert.equal(await panel.getByRole('button',{name:'Resolve issue'}).count(),archived || role === 'dispatcher' ? 0 : 1);
         assert.equal(await panel.getByRole('button',{name:'Confirm receipt'}).count(),0);
@@ -175,7 +176,7 @@ test('Fleet Inspector confirms eligible receipts and resolves issues explicitly'
       const panel = await select(page);
       await panel.getByRole('button',{name:'Confirm receipt'}).click();
       await page.getByRole('dialog',{name:'Confirm receipt'}).getByRole('button',{name:'Confirm receipt'}).click();
-      await panel.getByText('Receipt confirmed',{exact:true}).waitFor();
+      await page.getByRole('list',{name:'Checkpoint operational progress'}).getByText('Receipt confirmed',{exact:true}).waitFor();
       await panel.getByRole('button',{name:'Resolve issue'}).click();
       await page.getByRole('dialog',{name:'Resolve issue'}).getByRole('button',{name:'Resolve issue'}).click();
       await panel.getByText('0 pending reports · 0 open issues').waitFor();

@@ -239,6 +239,20 @@
     };
   }
 
+  function nextRevision(view) {
+    return view?.road?.history?.revisions.reduce((latest,row) =>
+      ['proposed','approved'].includes(row.state) && (!latest || row.version > latest.version) ? row : latest,null);
+  }
+  function recommendedReview(view) {
+    const revision = nextRevision(view);
+    if (revision?.state !== 'proposed' || !canDecide(view)) return null;
+    return {id:'fleet-route-decision',label:'Review road route proposal'};
+  }
+  function canDecide(view) {
+    return !view.shipment.archived_at && manage(view.session) && !view.busy && !view.waiting &&
+      !view.uncertain && !['changed','loading','unavailable'].includes(view.road?.status);
+  }
+
   function render(view) {
     if (!view) return '';
     const history = view.road?.history, rows = history?.revisions ?? [], selected = view.detail;
@@ -274,19 +288,19 @@
   }
 
   root.TrackiumRouteLifecycle = {create,render,readAllowed,
+    recommendedReview,
     nextAction(view) {
       if (!view) return '';
       const feedback = (view.note ? '<p role="status">' + esc(view.note) + '</p>' : '') +
       (view.uncertain ? '<p>' + (view.uncertain.here ? 'A proposal may already have been stored.' :
         'Another shipment has an unresolved proposal in this session. Return to that shipment to retry it.') + '</p>' +
         (view.uncertain.here && root.TrackiumRoutePlanner.allowed(view.session) ? action('Retry exact proposal','retry','',view.busy) : '') : '');
-      const revision = view.road?.history?.revisions.reduce((latest,row) =>
-        ['proposed','approved'].includes(row.state) && (!latest || row.version > latest.version) ? row : latest,null);
+      const revision = nextRevision(view);
       if (!revision) return feedback;
       const approve = revision.state === 'proposed';
       return feedback + '<div class="fleet-next-route"><strong>' + label(revision.state) + ' · v' + esc(revision.version) +
-        '</strong>' + (!view.shipment.archived_at && manage(view.session) && !view.busy
-          ? action(approve ? 'Approve route' : 'Activate route',approve ? 'approve' : 'activate',revision.id) : '') + '</div>';
+        '</strong>' + (canDecide(view) ? '<div id="fleet-route-decision" tabindex="-1">' +
+          action(approve ? 'Approve route' : 'Activate route',approve ? 'approve' : 'activate',revision.id) + '</div>' : '') + '</div>';
     },
     proposal(view,draft) {
       return view?.road?.history && !view.uncertain && draft?.preview?.id !== view.submittedPreview && root.TrackiumRoutePlanner.allowed(view.session)

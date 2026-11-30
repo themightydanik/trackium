@@ -303,6 +303,11 @@ async function stop() {
   await new Promise((r) => server.close(r));
 }
 async function openFleetExplorer(page) {
+  const section = page.locator('[data-fleet-section="explorer"]');
+  if (await section.isVisible()) {
+    if (await section.getAttribute('aria-pressed') === 'false') await section.click();
+    return;
+  }
   const toggle = page.locator('#fleet-toggle-explorer');
   if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
 }

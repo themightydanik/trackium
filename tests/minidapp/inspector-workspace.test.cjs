@@ -1,0 +1,144 @@
+const assert = require('node:assert/strict');
+const { join } = require('node:path');
+const { before, after, test } = require('node:test');
+const { fixturePage, fixture, start, stop, openFleetExplorer } = require('./fixture.cjs');
+
+before(() => start());
+after(() => stop());
+
+const stamp = '2026-11-29T08:20:00.000Z';
+const points = fixture.shipment.route.map((point,index) => ({ ...point, id:'checkpoint-' + index }));
+const shipment = { ...fixture.shipment, name:'Dnieper delivery · test shipment', checkpoints:points };
+const arrival = {id:'report-arrival',kind:'arrival',outcome:'pending_review',version:1,source:'MANUAL_USER',
+  actor_account_id:'fixture-reporter',actor_role:'dispatcher',reason:'checkpoint_activity',occurred_at:stamp,
+  received_at:stamp,review_flags:[],checkpoint:points[0]};
+const issue = {...arrival,id:'report-issue',kind:'issue',version:2,checkpoint:null,reason:'delay'};
+const proposal = {id:'route-proposal',state:'proposed',version:1,stops:points};
+const snapshot = (events = [],checkpoints = {}) => ({version:events.length,events,next_after:null,projection:{
+  checkpoints,pending_reports:events.length,open_issues:events.filter(event => event.kind === 'issue').length}});
+const completion = (ops, overrides) => ({operational_version:ops.version,cargo_sequence:'7',cargo_status:'active',
+  standard_prerequisites_met:false,archived:false,accepted_evidence:[],
+  unmet_conditions:[{code:'missing_accepted_step',checkpoint_id:points[1].id,step:'handoff'}],...overrides});
+function source(options = {}) {
+  const ops = options.ops ?? snapshot();
+  return {customer:true,role:'owner',sessionId:'inspector-fixture',accountId:'fixture-owner',
+    fleet:[shipment],operations:() => ({body:ops}),completion:() => ({body:completion(ops,options.facts)}),
+    ...(options.proposal ? {lifecycle:path => ({body:{generation:1,active_revision_id:null,
+      revisions:[proposal],revision:path.endsWith('/active') ? null : proposal}})} : {}), ...options};
+}
+async function select(page) {
+  await openFleetExplorer(page);
+  await page.locator('[data-fleet-shipment]').first().click();
+  await page.locator('#fleet-inspector-heading').getByText(shipment.name,{exact:true}).waitFor();
+}
+async function capture(page,name) {
+  if (!process.env.TRACKIUM_INSPECTOR_SCREENSHOTS) return;
+  await page.evaluate(() => scrollTo(0,0));
+  await page.screenshot({path:join(process.env.TRACKIUM_INSPECTOR_SCREENSHOTS,name+'.png')});
+}
+
+test('Inspector gives one recommendation and routes to an existing authorized control', async () => {
+  for (const [label, target, options] of [
+    ['Review pending operational report','operation-accept-'+arrival.id,{ops:snapshot([arrival,issue]),proposal:true}],
+    ['Resolve open issue','operation-resolve-'+issue.id,{ops:snapshot([issue])}],
+    ['Prepare arrival report','operation-arrival',{proposal:true}],
+    ['Review road route proposal','fleet-route-decision',{proposal:true,ops:snapshot([],{
+      [points[0].id]:{arrival:{},departure:{}},[points[1].id]:{arrival:{},handoff:{}}
+    })}],
+    ['Review standard completion','operation-complete-standard',{fleet:[{...shipment,status:'delivered'}],
+      facts:{cargo_status:'delivered',standard_prerequisites_met:true,unmet_conditions:[]}}],
+    ['Review manual completion','operation-complete-manual',{fleet:[{...shipment,status:'delivered'}],
+      facts:{cargo_status:'delivered',unmet_conditions:[]}}],
+    [null,null,{fleet:[{...shipment,status:'delivered'}],facts:{cargo_status:'delivered'}}]
+  ]) {
+    const fixtureSource = source(options);
+    const {page,context} = await fixturePage(1440,'light',fixtureSource);
+    try {
+      await select(page);
+      await page.locator('#fleet-completion-heading').waitFor();
+      await page.getByText(/Cargo checkpoint visits ·/).waitFor();
+      const next = page.locator('[data-inspector-next]');
+      if (label) {
+        await next.getByText(label,{exact:true}).waitFor();
+        assert.equal(await next.count(),1);
+        assert.equal(await next.getAttribute('data-inspector-next'),target);
+        await next.press('Enter');
+        assert.ok(await page.evaluate(id => document.getElementById(id).contains(document.activeElement),target));
+        assert.equal(await page.locator('dialog[open]').count(),0);
+        if (target === 'operation-accept-'+arrival.id) {
+          await capture(page,'review-1440-light');
+          assert.equal(await page.getByRole('button',{name:'Resolve issue',exact:true}).count(),1);
+        }
+      } else {
+        assert.equal(await next.count(),0);
+        await page.getByRole('button',{name:'Exceptional completion',exact:true}).waitFor();
+      }
+      assert.ok(fixtureSource.requests.every(path => !path.includes('evidence-timeline')));
+    } finally { await context.close(); }
+  }
+});
+
+test('Mobile sections keep selection and camera and dialogs restore control focus', async () => {
+  for (const [width,theme] of [[390,'dark'],[320,'light']]) {
+    const {page,context} = await fixturePage(width,theme,source({ops:snapshot([arrival,issue])}));
+    try {
+      const map = page.locator('#workspace-map');
+      await map.getByRole('button',{name:'Zoom in'}).click();
+      await map.locator('.leaflet-map-pane').evaluate(el => { window.savedPane = [el,el.style.transform]; });
+      await openFleetExplorer(page);
+      if (width === 390) await capture(page,'explorer-390-dark');
+      await select(page);
+      assert.equal(await page.locator('#fleet-explorer').isVisible(),false);
+      assert.equal(await map.isVisible(),false);
+      await page.getByRole('button',{name:'Review pending operational report'}).click();
+      const accept = page.getByRole('button',{name:'Accept report',exact:true});
+      await accept.press('Enter');
+      await page.getByRole('dialog',{name:'Accept report'}).waitFor();
+      await page.keyboard.press('Escape');
+      assert.equal(await page.evaluate(() => document.activeElement.id),'operation-accept-'+arrival.id);
+      await capture(page,'inspector-'+width+'-'+theme);
+      await page.getByRole('button',{name:'Map',exact:true}).click();
+      assert.equal(await page.locator('#fleet-inspector').isVisible(),false);
+      await map.waitFor();
+      assert.ok(await map.locator('.leaflet-map-pane').evaluate(el => el === window.savedPane[0] &&
+        el.style.transform === window.savedPane[1]));
+      assert.match(await page.locator('.fleet-selection-caption').innerText(),/Dnieper delivery/);
+      await capture(page,'map-'+width+'-'+theme);
+      await page.getByRole('button',{name:'Inspector',exact:true}).click();
+      assert.match(await page.locator('#fleet-inspector-heading').innerText(),/Dnieper delivery/);
+      await page.evaluate(()=>{document.documentElement.style.fontSize='200%';});
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.keyboard.press('Escape');
+      assert.equal(await page.getByRole('button',{name:'Map',exact:true}).getAttribute('aria-pressed'),'true');
+    } finally { await context.close(); }
+  }
+});
+
+test('Missing operational endpoints and scoped roles never produce an operational action', async () => {
+  for (const role of ['owner','viewer','driver','warehouse']) {
+    const missing = () => ({status:404,body:{error:'not found'}});
+    const fixtureSource = source({role,operations:missing,completion:missing,scopes:role === 'owner' ? undefined : ['read']});
+    const {page,context} = await fixturePage(1440,'dark',fixtureSource);
+    try {
+      await select(page);
+      if (role === 'owner') await page.getByText('Operational activity is unavailable for this shipment.').waitFor();
+      assert.equal(await page.locator('[data-inspector-next]').count(),0);
+      assert.equal(await page.getByRole('button',{name:/Report arrival|Exceptional completion/}).count(),0);
+      if (role !== 'owner') assert.ok(fixtureSource.requests.every(path => !path.includes('/operations')));
+    } finally { await context.close(); }
+  }
+});
+
+test('Version mismatch leaves existing refresh feedback in place of a recommendation', async () => {
+  const ops = snapshot([arrival,issue]);
+  const {page,context} = await fixturePage(1440,'light',source({
+    ops,proposal:true,facts:{operational_version:ops.version + 1}
+  }));
+  try {
+    await select(page);
+    await page.getByText(/Cargo checkpoint visits ·/).waitFor();
+    await page.getByRole('button',{name:'Refresh completion',exact:true}).waitFor();
+    assert.equal(await page.locator('[data-inspector-next]').count(),0);
+    assert.equal(await page.getByRole('button',{name:'Manual completion',exact:true}).count(),0);
+  } finally { await context.close(); }
+});

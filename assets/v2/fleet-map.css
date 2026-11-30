@@ -363,3 +363,65 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
 .evidence-details li { margin-block: .35rem; }
 .event-register .evidence-event-observation { border-inline-start: 3px solid var(--tc-outline-subtle); }
 .event-register .evidence-event-decision { border-inline-start: 3px double currentColor; }
+
+/* Inspector context and tasks share the existing workspace and map host. */
+.fleet-section-switch, .fleet-selection-caption { display: none; }
+.inspector-context { margin: .55rem 0 0; display: grid; gap: .35rem; }
+.inspector-context div { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .55rem; }
+.inspector-context dt, .fleet-selection-caption span { color: var(--tc-text-secondary); }
+.inspector-context dd { margin: 0; overflow-wrap: anywhere; }
+.inspector-section, .inspector-next {
+  margin-block: .7rem;
+  padding-block-start: .65rem;
+  border-block-start: 1px solid var(--tc-outline-subtle);
+}
+.inspector-section h3, .inspector-next h3 { font-size: 1rem; margin-block: 0 .45rem; }
+.inspector-next {
+  padding: .65rem;
+  border: 1px solid var(--tc-outline-subtle);
+  border-inline-start: 3px solid var(--tc-accent);
+  border-radius: var(--tc-radius-control);
+  background: var(--tc-surface-raised);
+}
+.inspector-next button { white-space: normal; max-inline-size: 100%; text-align: start; }
+@media (max-width: 480px) {
+  .fleet-v3 { position: relative; }
+  .fleet-v3 .fleet-command > .fleet-toggle,
+  .fleet-v3 .fleet-sheet-toggle { display: none; }
+  .fleet-section-switch {
+    display: flex;
+    gap: .3rem;
+    flex-wrap: wrap;
+    inline-size: 100%;
+  }
+  .fleet-v3 .fleet-section-switch button[aria-pressed="true"] {
+    background: var(--lite-accent-wash);
+    color: var(--tc-accent);
+    font-weight: var(--tc-weight-headline);
+  }
+  .fleet-selection-caption { display: block; margin: 0; flex-basis: 100%; overflow-wrap: anywhere; }
+  .lite-workspace .fleet-v3[data-workspace-section] > :is(.fleet-manifest,.fleet-context,.fleet-directory) { display: none; }
+  .lite-workspace .fleet-v3[data-workspace-section="explorer"] > .fleet-manifest,
+  .lite-workspace .fleet-v3[data-workspace-section="inspector"] > .fleet-context,
+  .lite-workspace .fleet-v3[data-workspace-section="map"] > .fleet-directory { display: block; }
+  .lite-workspace .fleet-v3[data-workspace-section="inspector"] #fleet-inspector-body { display: block; }
+  .lite-workspace .fleet-v3 > .fleet-context { margin-block-start: 0; }
+  .fleet-v3[data-fullscreen="false"]:not([data-workspace-section="map"]) > .fleet-map-canvas {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+.inspector-context :is(div,dd,select),
+.fleet-v3 .fleet-context-actions .button {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.fleet-v3 .fleet-context-actions .button { white-space: normal; }
+@media (max-width: 480px) {
+  .fleet-v3[data-workspace-section="inspector"] .fleet-command > :is(.fleet-selection-caption,[data-planner="new"]) {
+    display: none;
+  }
+}
