@@ -170,8 +170,8 @@ test('Fleet Map opens an empty workspace at Kyiv and keeps camera ownership with
           assert.deepEqual(await camera(),panned);
           await page.locator('a[href="#dashboard"]').first().click();
           await page.waitForFunction(() => location.hash === '#dashboard');
-          await page.locator('#fleet-v3').waitFor({state:'detached'});
-          await host.waitFor();
+          await page.getByRole('heading',{name:'Snapshot scope'}).waitFor();
+          assert.equal(await host.count(),0);
           await page.locator('a[href="#map"]').first().click();
           await page.locator('#fleet-v3').waitFor();
           assert.deepEqual(await camera(),panned);

@@ -179,16 +179,16 @@ test('late history response cannot reopen a dialog or survive a changed browser 
   }
 });
 
-test('Lite D1 snapshot metrics lead to existing workspaces and respect the explicit theme', async () => {
+test('Lite Overview links to existing workspaces and respects the explicit theme', async () => {
   const { context, page } = await fixturePage(390, 'dark', { customer: true });
   try {
     await navigate(page, 'dashboard');
-    const metrics = page.getByRole('list', { name: 'Fleet at a glance' });
-    assert.equal(await metrics.getByRole('link').count(), 4);
-    assert.deepEqual(await metrics.locator('strong').allTextContents(), ['1', '0', '0', '0']);
-    await metrics.getByRole('link', { name: /Physical devices/ }).focus();
+    const metrics = page.locator('.dispatch-metrics');
+    await metrics.waitFor();
+    assert.deepEqual(await metrics.locator('dd').allTextContents(), ['1', '1', '0', '0', '1']);
+    await page.getByRole('link', { name: 'Browse Shipments',exact:true }).focus();
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => document.title.startsWith('Devices'));
+    await page.waitForFunction(() => document.title.startsWith('Shipments'));
     await navigate(page, 'settings');
     await page.selectOption('#appearance-theme', 'light');
     assert.equal(
@@ -196,7 +196,8 @@ test('Lite D1 snapshot metrics lead to existing workspaces and respect the expli
       'light'
     );
     await navigate(page, 'dashboard');
-    assert.equal(await metrics.getByRole('link').count(), 4);
+    await metrics.waitFor();
+    assert.equal(await metrics.locator('dd').count(),5);
   } finally {
     await context.close();
   }
