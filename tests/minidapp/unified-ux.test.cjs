@@ -165,13 +165,9 @@ test('Lite dispatch views tie diagrams to loaded records and keep test proofs ex
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   };
   try {
-    const lifecycle = page.getByRole('list', {name: 'Shipment lifecycle breakdown'});
-    assert.equal(await lifecycle.locator('meter[aria-label="In transit"]').getAttribute('value'), '1');
-    assert.equal(await lifecycle.locator('meter[aria-label="Arrived"]').getAttribute('value'), '0');
-    const dispatch = page.locator('.dispatch-record');
-    assert.match(await dispatch.innerText(), /synthetic/i);
-    assert.match(await dispatch.getByRole('list', { name: 'Planned checkpoints' }).innerText(), /Start\s+Planned/);
-    await dispatch.getByRole('button', { name: 'Open on Fleet Map' }).click();
+    assert.equal(await page.locator('#workspace-map').count(),0);
+    await page.getByText('No Cargo attention flags in the loaded snapshot.').waitFor();
+    await page.locator('.dispatch-feed').getByRole('button',{name:'Open on Fleet Map'}).click();
     await page.locator('#fleet-inspector').getByRole('button', {name:'Shipment details'}).click();
     const shipmentDetails = page.locator('#detail-dialog');
     await shipmentDetails.getByText('Route & checkpoints',{exact:true}).click();

@@ -3963,31 +3963,36 @@ h1,h2,h3 {overflow-wrap:anywhere;}
   display:grid; gap:18px; align-items:start; grid-template-columns:minmax(0, 2fr) minmax(0, 1fr);
 }
 .lite-workspace .dispatch-stage { margin-block:10px 22px; }
-.lite-workspace .dispatch-map {
-  min-width:0; overflow:hidden; position:relative; border:1px solid var(--tc-outline-subtle);
-  border-radius:18px; background:var(--tc-surface); box-shadow:0 12px 28px #0002;
+.dispatch-scope {
+  padding: var(--tc-space-16);
+  background: var(--tc-surface);
+  border: 1px solid var(--tc-outline-subtle);
+  border-radius: var(--tc-radius-card);
 }
-.lite-workspace .dispatch-map header {
-  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;
-  padding:18px 20px; border-bottom:1px solid var(--tc-outline-subtle);
+.dispatch-scope h2 { margin-block: 0 .35rem; }
+.dispatch-scope p { margin-block: .35rem; color: var(--tc-text-secondary); }
+.dispatch-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,8.5rem),1fr));
+  gap: .75rem;
+  border-block-start: 1px solid var(--tc-outline-subtle);
+  margin-block: .8rem 0;
+  padding-block-start: .8rem;
 }
-.lite-workspace .dispatch-map header h2 { margin:0; font-size:clamp(1.2rem,2vw,1.65rem); }
-.lite-workspace .dispatch-map header p,.dispatch-brief > p { margin:4px 0 0; color:var(--tc-text-secondary); }
-.lite-workspace .dispatch-map .ux-geo { height:clamp(290px,37vw,490px); margin:0; border:0; border-radius:0; }
-.lite-workspace .dispatch-map :is(.lite-map-key,.map-caption,.lite-position-state) { margin-inline:20px; }
-.lite-workspace .dispatch-brief {
-  min-width:0; padding:20px; border-radius:18px; background:var(--tc-surface-raised);
-  border:1px solid var(--tc-outline-subtle); border-top:2px solid var(--tc-gold);
-}
-.lite-workspace .dispatch-brief h2 { margin:0; }
-.dispatch-portfolio,.dispatch-feed,.geo-directory,.freight-legs,.proof-journey { list-style:none; padding:0; margin:0; }
-.dispatch-portfolio { display:grid; gap:12px; }
-.dispatch-portfolio li { display:grid; grid-template-columns:minmax(0,1fr) minmax(28px,1fr) auto; gap:10px; align-items:center; }
-.dispatch-portfolio meter { inline-size:100%; accent-color:var(--tc-accent); }
-.dispatch-portfolio meter::-webkit-meter-optimum-value { background:var(--tc-accent); }
-.dispatch-record { border-block-end:1px solid var(--tc-outline-subtle); margin-block-end:16px; padding-block:8px 16px; }
-.dispatch-record header { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-.dispatch-record h3 { margin:0; }
+.dispatch-metrics dt { color: var(--tc-text-secondary); }
+.dispatch-metrics dd { margin: 0; font-size: 1.5rem; font-weight: var(--tc-weight-headline); }
+.dispatch-feed,.geo-directory,.freight-legs,.proof-journey { list-style:none; padding:0; margin:0; }
+.dispatch-record { border-block-start:1px solid var(--tc-outline-subtle); padding-block: .8rem; }
+.dispatch-record header,.dispatch-row-actions,.dispatch-links { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.dispatch-overview .section-title { margin-block-end: .35rem; }
+.dispatch-overview .section-title h2,.dispatch-record h3,.dispatch-overview .dispatch-feed li p { margin:0; }
+.dispatch-overview .dispatch-record p { margin-block: .35rem; }
+.dispatch-overview .dispatch-feed li { padding-block: .6rem; }
+.dispatch-overview .dispatch-feed .button { min-block-size: 38px; }
+.dispatch-overview { overflow-wrap: anywhere; }
+.dispatch-preview { margin-block: var(--tc-space-16); }
+.dispatch-preview .condition-panel { margin-block-start: var(--tc-space-12); }
+.dispatch-overview .button { white-space: normal; }
 .dispatch-feed li,.geo-directory li {
   display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 12px; align-items:start;
   padding:14px 0; border-bottom:1px solid var(--tc-outline-subtle); overflow-wrap:anywhere;
@@ -4040,8 +4045,6 @@ h1,h2,h3 {overflow-wrap:anywhere;}
 }
 @media (max-width:650px) {
   .lite-workspace .settings-workbench { grid-template-columns:minmax(0,1fr); }
-  .lite-workspace .dispatch-map header,.lite-workspace .dispatch-brief { padding:12px; }
-  .lite-workspace .dispatch-map .ux-geo { height:270px; }
   .lite-workspace .fleet-counters div { padding:8px; }
   .lite-workspace .fleet-counters dt { font-size:var(--tc-type-caption); }
 }

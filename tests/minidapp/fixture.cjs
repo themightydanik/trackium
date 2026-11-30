@@ -154,10 +154,12 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
                   : {})
               }
             ]),
-        next_cursor: source.empty || new URL(route.request().url()).searchParams.has('cursor')
+        next_cursor: source.empty || source.singlePage || new URL(route.request().url()).searchParams.has('cursor')
           ? null
           : 'next-fixture-page'
       };
+    else if (source.cargoEvents && /^\/v1\/shipments\/[^/]+\/events$/.test(p))
+      data = {events: source.cargoEvents[p.split('/')[3]] || []};
     else if (source.fleet?.some(s => p === '/v1/shipments/' + s.id)) data = source.fleet.find(s => p.endsWith('/' + s.id));
     else if (source.fleet?.some(s => p.startsWith('/v1/shipments/' + s.id + '/')) && !p.includes('/road-routes'))
       data = p.endsWith('/proofs') ? {proofs:[],engine_mode:'test'} : {events:[]};
@@ -252,7 +254,7 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
   await source.observePage?.(page,context);
   await page.goto(origin + (source.nativeWorkspace ? '/app/core' : '/app/'));
   await page
-    .locator(source.phase || source.offline ? '.connection-state' : source.customer ? '.fleet-map-workspace' : '.ops-stat')
+    .locator(source.phase || source.offline ? '.connection-state' : source.customer ? '.fleet-map-workspace' : '.dispatch-overview, .ops-stat')
     .first()
     .waitFor();
   if (source.errors?.length) throw new Error('Fixture script errors: ' + source.errors.join('; '));

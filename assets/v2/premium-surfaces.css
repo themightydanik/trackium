@@ -23,36 +23,9 @@
 .lite-workspace .detail-dialog { background: var(--visual-modal); }
 .lite-workspace :is(.toast, .workspace-main > .topbar) { background-color: var(--visual-floating); }
 
-.lite-workspace .visual-overview-heading {
-  position: relative;
-  isolation: isolate;
-  align-items: center;
-  padding: clamp(16px, 3vw, 36px);
-  border: 1px solid var(--tc-outline-subtle);
-  border-radius: var(--tc-radius-card);
-  background: var(--visual-presentation);
-  box-shadow: var(--visual-depth);
-}
-.lite-workspace .visual-overview-heading::before {
-  position: absolute;
-  z-index: -1;
-  inset: 0 0 0 57%;
-  content: '';
-  background: url('visual/matte-grain.webp') repeat;
-  mask-image: linear-gradient(90deg, transparent, #000);
-  opacity: .23;
-  pointer-events: none;
-  border-radius: inherit;
-}
-.lite-workspace .dispatch-stats {
+.lite-workspace .dispatch-scope {
   border-block-start-color: var(--tc-outline);
   background: var(--visual-card);
-}
-.lite-workspace .dispatch-stats .ops-glyph { background: var(--visual-section); }
-.lite-workspace .dispatch-map > header { background: var(--visual-elevated); }
-.lite-workspace .dispatch-brief {
-  background: var(--visual-highlight);
-  box-shadow: var(--visual-depth);
 }
 .lite-workspace .dispatch-activity { background: var(--visual-elevated); }
 .lite-workspace .ux-empty { background: var(--visual-section); }
