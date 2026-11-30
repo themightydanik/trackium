@@ -37,6 +37,6 @@ The screenshots use the real Lite workspace with isolated fixture data. See the 
 
 ## Verification and follow-up
 
-The MiniDapp CI job includes `navigation-context.test.cjs` along with the existing map, route, operations, completion, evidence and Gateway-backed browser suites. Android Lite serves the Gateway workspace in its allowlisted WebView. APK verification covers packaging and native unit tests. Physical Android WebView acceptance remains separate.
+The MiniDapp CI job includes `navigation-context.test.cjs` along with the existing map, route, operations, completion, evidence and Gateway-backed browser suites. The local Gateway/PostgreSQL browser test creates a second disposable company, switches back using the existing account selector, and verifies that a Settings bookmark survives sign-in. Android Lite serves the Gateway workspace in its allowlisted WebView. APK verification covers packaging and native unit tests. Physical Android WebView acceptance remains separate.
 
 A7.3.2 still owns the Inspector task hierarchy and mobile sheet. Overview retains its existing map and bounded metrics until A7.3.3. Timeline links preserve Shipment context. Record-level lookup outside the loaded Timeline requires a separately authorized API.
