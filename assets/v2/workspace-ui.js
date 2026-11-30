@@ -328,8 +328,8 @@
     return shipment.status === 'delivered' ? ['completed'] : [];
   }
 
-  function shipmentStatus(shipment,state) {
-    const choices = statusOptions(shipment,state);
+  function shipmentStatus(shipment,state,policyManaged = false) {
+    const choices = statusOptions(shipment,state).filter(status => !policyManaged || !['delivered','completed'].includes(status));
     const labels = {draft:'Draft',active:'Active',delivered:'Delivered',completed:'Completed',cancelled:'Cancelled'};
     const verbs = {active:'Activate',delivered:'Mark delivered',completed:'Complete shipment',cancelled:'Cancel shipment'};
     const status = labels[shipment.status] || shipment.status;
@@ -643,6 +643,7 @@
   function mapWorkspace(data, view, state) {
     const selected = data.shipments.find(shipment => shipment.id === view.shipment);
     const road = selected && state.roadRoute?.id === selected.id ? state.roadRoute : null;
+    const policyManaged = view.operations?.completionPhase === 'ready' && view.operations.completion.operational_version > 0;
     const filter = view.fleetFilter || 'working';
     const statuses = ['working','active','draft','delivered','history','archived','completed','cancelled','all'];
     const query = (view.fleetQuery || '').toLowerCase().trim();
@@ -718,7 +719,7 @@
         '<div class="fleet-shipment-row" data-view-key="fleet:' + esc(s.id) + '"><button type="button" data-fleet-shipment="' + esc(s.id) + '" aria-pressed="' +
         String(s === selected) + '"><span><strong>' + esc(s.name) + '</strong><small>' +
         esc(devices.get(s.device_id)?.registry.label || 'Device not on this page') + '</small></span></button>' +
-        shipmentStatus(s,state) + '</div>').join('') : '<p>' +
+        shipmentStatus(s,state,s === selected && policyManaged) + '</div>').join('') : '<p>' +
         (data.shipments.length ? 'No shipments match these filters.' : 'No shipments on this page.') + '</p>') + '</div>' +
       C.pagination('shipments',state) + '</aside>';
     return '<div class="fleet-map-workspace fleet-v3" id="fleet-v3"' +
@@ -730,7 +731,7 @@
       explorer + canvas +
       '<section class="fleet-context" id="fleet-inspector" aria-label="Shipment context">' +
       '<header><div><h2>' + (selected ? esc(selected.name) : 'Shipment Inspector') + '</h2>' +
-      (selected ? shipmentStatus(selected,state) : '') +
+      (selected ? shipmentStatus(selected,state,policyManaged) : '') +
       '</div><button type="button" class="button secondary fleet-sheet-toggle" data-fleet-panel="inspector" ' +
       'aria-controls="fleet-inspector-body" aria-expanded="' + (view.fleetInspector ?? !matchMedia('(max-width: 1000px)').matches) +
       '">Details</button></header><div id="fleet-inspector-body">' +

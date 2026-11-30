@@ -346,3 +346,9 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
 #fleet-operation-form .text-input { width: 100%; min-width: 0; }
 .fleet-operation-actions .button { padding-inline: .55rem; font-size: .82rem; }
 .fleet-operation-history summary { cursor: pointer; font-size: .82rem; margin-block: .15rem; }
+
+.fleet-completion details, .fleet-completion li { overflow-wrap: anywhere; }
+.fleet-completion h4, #fleet-operation-form h4 { margin-block: .55rem .25rem; }
+.fleet-completion ul { padding-inline-start: 1.1rem; }
+#fleet-operation-form .fleet-completion-ack { display: flex; align-items: start; gap: .5rem; }
+#detail-dialog:has(#fleet-operation-form[data-method]) li { overflow-wrap: anywhere; }
