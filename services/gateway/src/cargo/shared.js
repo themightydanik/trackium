@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { invalid } from '../telemetry/schema.js';
 export const hash = (value) => createHash('sha256').update(value).digest('hex');
 export async function tenantLock(client, tenant) {
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended('cargo:'||$1,0))", [tenant]);
@@ -17,4 +18,10 @@ export async function transaction(pool, tenant, work) {
   } finally {
     client.release();
   }
+}
+
+export function expectedCargoSequence(value) {
+  if (typeof value !== 'string' || !/^(0|[1-9]\d{0,18})$/.test(value) ||
+      BigInt(value) > 9223372036854775807n) invalid('invalid expected Cargo sequence');
+  return value;
 }

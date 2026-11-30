@@ -36,10 +36,10 @@ export async function lockCustomerPrincipal(db, identity) {
   return membership;
 }
 
-export function authorizeShipmentOperations(identity, method, enabled, hasBearer) {
+export function authorizeShipmentOperations(identity, method, enabled, hasBearer, { viewerRead = false } = {}) {
   if (!enabled || hasBearer || identity.demo || identity.kind !== 'session' ||
       !identity.customer || !identity.tenant_id || !identity.account_id ||
-      !['owner','admin','dispatcher'].includes(identity.role))
+      !['owner','admin','dispatcher',...(viewerRead && method === 'GET' ? ['viewer'] : [])].includes(identity.role))
     throw new ApiError(404, 'not found');
   if (!['GET','POST'].includes(method)) throw new ApiError(405, 'method not allowed');
 }

@@ -3,6 +3,7 @@ import { ApiError, invalid, object, text, uuid } from '../telemetry/schema.js';
 import { reply, body, query } from '../telemetry/api.js';
 import { authorizeAssignmentOperation, authorizeShipmentOperations, confineFieldSession } from './authorization.js';
 import { createAssignments } from './assignments.js';
+import { createShipmentCompletion, parseCompletion } from './completion.js';
 import { createShipmentOperations, parseOperationalCommand } from './operations.js';
 import { MAX_BODY, parseCalculation } from '../routing/contract.js';
 function requireEmptyRequestBody(req) {
@@ -38,6 +39,7 @@ export function createCargoApi({
 }) {
   const assignments = createAssignments(pool);
   const operations = createShipmentOperations(pool);
+  const completion = createShipmentCompletion(pool);
   const authenticate =
     suppliedAuthenticate ??
     (async (req) =>
@@ -209,6 +211,16 @@ export function createCargoApi({
         }
         throw new ApiError(405, 'method not allowed');
       }
+      const closure = /^\/v1\/shipments\/([^/]+)\/completion$/.exec(path);
+      if (closure) {
+        authorizeShipmentOperations(identity,req.method,config.shipmentCompletionEnabled,
+          Boolean(req.headers.authorization),{viewerRead:true});
+        query(url,[]);
+        const id = uuid(closure[1]);
+        if (req.method === 'GET') return reply(res,200,await completion.read(identity,id));
+        const result = await completion.submit(identity,id,parseCompletion((await body(req,4096)).input));
+        return reply(res,result.replayed ? 200 : 201,result);
+      }
       const operational = /^\/v1\/shipments\/([^/]+)\/operations$/.exec(path);
       if (operational) {
         authorizeShipmentOperations(identity, req.method, config.shipmentOperationsEnabled,
@@ -222,7 +234,7 @@ export function createCargoApi({
           return reply(res, 200, await operations.read(identity, shipmentId, Number(after), limit));
         }
         const command = parseOperationalCommand((await body(req,4096)).input);
-        const result = await operations.submit(identity, shipmentId, command);
+        const result = await operations.submit(identity, shipmentId, command, config.shipmentCompletionEnabled);
         return reply(res, result.replayed ? 200 : 201, result);
       }
       if (identity.customer && !identity.role && path !== '/v1/session')
@@ -534,7 +546,8 @@ export function createCargoApi({
           scope('shipments');
           const input = (await body(req)).input;
           object(input, ['status']);
-          return reply(res, 200, await shipments.change(tenant, id, input.status));
+          return reply(res, 200, await shipments.change(tenant, id, input.status,
+            {completionPolicy:config.shipmentCompletionEnabled}));
         }
         if (req.method === 'POST' && action === 'simulations') {
           scope('simulate');
