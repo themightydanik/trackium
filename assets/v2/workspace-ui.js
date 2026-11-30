@@ -746,7 +746,9 @@
           '<button type="button" class="button secondary" data-planner="edit-shipment">Edit draft</button>' : '') +
         shipmentWorkspaceActions(selected,state) + '</div>' : '') +
       '<div class="fleet-route-summary"><h3>Calculated road route</h3>' + fleetRoute(road,selected,state.session.customer) +
-      '</div>' + (selected ? shipmentDisclosure('Planned checkpoints',
+      '</div>' + root.TrackiumShipmentOperations.render(view.operations,routeState ?
+        roadStateLabel(routeState) : ({none:'No saved route',pending:'No active revision',
+          unavailable:'Unavailable',changed:'Refreshing'})[road?.status] ?? 'Loading') + (selected ? shipmentDisclosure('Planned checkpoints',
         checkpointList(arr(selected.checkpoints?.length ? selected.checkpoints : selected.route))) : '') +
       (linked ? shipmentDisclosure('Assigned device · ' + linked.registry.label,deviceFacts(linked)) + movement : '') +
       (events ? shipmentDisclosure('Shipment events',events) : '')) +

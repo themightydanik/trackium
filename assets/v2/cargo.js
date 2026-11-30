@@ -72,6 +72,7 @@
   });
   const serverViews = {};
   const planner = TrackiumRoutePlanner.create(server.request, () => render(true));
+  const operations = TrackiumShipmentOperations.create(server.request, () => render(true));
   let lifecycleScope;
   const lifecycle = TrackiumRouteLifecycle.create(server.request, () => render(true),
     (id,force) => server.watchRoadRoute(id,force), document.getElementById('route-confirmation'));
@@ -1105,6 +1106,9 @@
     server.watchRoadRoute(TrackiumRouteLifecycle.readAllowed(session) ? selected?.id : null);
     lifecycle.sync(routeScope, selected, session, server.state.roadRoute);
     if (fleet) fleet.lifecycle = lifecycle.view;
+    operations.sync(routeScope, fleet && !planner.draft ? selected : null, session,
+      !server.state.connected && ['offline','unavailable','reconnecting'].includes(server.state.phase));
+    if (fleet) fleet.operations = operations.view;
     const mapFleet = fleet ? {selected:fleet.shipment,
       initiallyEmpty:!server.state.pages.shipments.cursor && !server.state.pages.shipments.next &&
         server.state.data.shipments.length === 0,
@@ -1504,6 +1508,11 @@
   }
   document.addEventListener('click', async function (event) {
     const target = event.target.closest('button, a');
+    if (target?.dataset.operation && page() === 'map') {
+      const content = operations.action(target.dataset.operation,target.dataset.operationValue);
+      if (content) openDialog(content);
+      return;
+    }
     if (target?.dataset.routeAction && page() === 'map' && lifecycle.view) {
       const type = target.dataset.routeAction;
       const value = target.dataset.routeValue;
@@ -1865,6 +1874,17 @@
       customerScreen = view;
       server.customerConnection(view === 'pairing');
       render();
+    }
+  });
+  document.addEventListener('submit', event => {
+    if (event.target.id !== 'fleet-operation-form') return;
+    event.preventDefault();
+    const message = operations.submit(event.target);
+    if (!message) $('#detail-dialog').close();
+    else {
+      const error = event.target.querySelector('.fleet-operation-form-error');
+      error.textContent = message;
+      error.hidden = false;
     }
   });
   document.addEventListener('submit', async (event) => {
