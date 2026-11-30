@@ -468,7 +468,18 @@
         : '<p class="lite-position-state">No reported device positions in this page. Only eligible positions appear on the map.</p>')
     );
   }
-  function proofCards(items, nativeWorkspace) {
+  function evidenceLink(state,id) {
+    return id && isLite() && root.TrackiumEvidenceTimeline.allowed(state?.session) ?
+      action('Open shipment timeline','open-evidence',id) : '';
+  }
+  function evidenceEventProvenance(event) {
+    const sample = cargoObservation(event)?.payload;
+    return root.TrackiumEvidenceTimeline.provenance({
+      category:event.event_type,trust:event.event_type === 'operational_status_changed' ? 'human_decision' : null,
+      observation:sample?.trust ? {trust:sample.trust} : null
+    });
+  }
+  function proofCards(items, nativeWorkspace, state) {
     return (
       '<div class="ux-card-grid">' +
       items
@@ -477,9 +488,9 @@
             '<article class="panel server-content"><div class="section-title"><h2>' +
             esc(C.label(p.commitment?.event_type || 'Proof')) +
             '</h2>' +
-            badge('minima_native · ' + p.mode, 'synthetic') +
+            badge(isLite() ? (p.mode === 'test' ? 'Minima · TEST_ONLY' : 'Minima commitment') : 'minima_native · ' + p.mode, 'synthetic') +
             '</div><h3>' +
-            esc(stateLabel(p)) +
+            esc(isLite() ? root.TrackiumEvidenceTimeline.publication(p) : stateLabel(p)) +
             '</h3><p>Reported confirmations ' +
             value(p.confirmations) +
             ' / ' +
@@ -504,6 +515,7 @@
               : '<p>Independent verification not established. Use Verify for a fresh configured-node observation.</p>') +
             badge(p.commitment?.source_trust || 'unknown', 'synthetic') +
             '<div class="form-actions">' +
+            evidenceLink(state,p.shipment_id) +
             action('Evidence details', 'view-proof', p.id) +
             action('Verify', 'proof-verify', p.id) +
             action('Export bundle', 'proof-export', p.id) +
@@ -749,7 +761,7 @@
       '<div class="fleet-route-summary"><h3>Calculated road route</h3>' + fleetRoute(road,selected,state.session.customer) +
       '</div>' + root.TrackiumShipmentOperations.render(view.operations,routeState ?
         roadStateLabel(routeState) : ({none:'No saved route',pending:'No active revision',
-          unavailable:'Unavailable',changed:'Refreshing'})[road?.status] ?? 'Loading') + (selected ? shipmentDisclosure('Planned checkpoints',
+          unavailable:'Unavailable',changed:'Refreshing'})[road?.status] ?? 'Loading') + root.TrackiumEvidenceTimeline.render(view.evidence) + (selected ? shipmentDisclosure('Planned checkpoints',
         checkpointList(arr(selected.checkpoints?.length ? selected.checkpoints : selected.route))) : '') +
       (linked ? shipmentDisclosure('Assigned device · ' + linked.registry.label,deviceFacts(linked)) + movement : '') +
       (events ? shipmentDisclosure('Shipment events',events) : '')) +
@@ -934,19 +946,21 @@
           '<div>Recorded events <strong>' + d.events.length + '</strong></div></div>' : '') +
         search(page, view, d) +
         panel(
-          'Recorded event timeline',
+          isLite() ? 'Cargo event register' : 'Recorded event timeline',
           '<p>First 50 events per loaded shipment. Outbox status records delivery only.</p><ol class="ux-timeline event-register">' +
             selected(d.events, view, 'event_time')
               .map(
                 (e) =>
                   '<li data-view-key="event:' + esc(e.id) + '" class="' +
                   (isAlert(e) ? 'ops-event-alert' : 'ops-event') +
+                  (isLite() ? ' evidence-event-' + (e.event_type === 'telemetry_recorded' ? 'observation' :
+                    e.event_type === 'operational_status_changed' ? 'decision' : 'ledger') : '') +
                   '"><span class="ops-glyph">' + glyph('events') + '</span><div class="section-title"><h3>' +
                   esc(eventName(e)) +
                   '</h3>' +
-                  provenanceBadge(e.source_trust) +
+                  (isLite() ? badge(evidenceEventProvenance(e)) : provenanceBadge(e.source_trust)) +
                   '</div><p>' +
-                  esc(d.shipments.find((s) => s.id === e.shipment_id)?.name || e.shipment_id) +
+                  (isLite() ? 'Shipment · ' : '') + esc(d.shipments.find((s) => s.id === e.shipment_id)?.name || e.shipment_id) +
                   '</p>' +
                   deviceLink(
                     e.device_id || d.shipments.find((s) => s.id === e.shipment_id)?.device_id,
@@ -959,6 +973,7 @@
                   '</time><p>' +
                   esc(e.outbox_state || 'unknown') +
                   ' · delivery only</p>' +
+                  evidenceLink(state,e.shipment_id) +
                   action('Event details', 'view-event', e.id) +
                   (state.session.pilot && state.session.integritas_proofs && ['owner','admin'].includes(state.session.role) &&
                    ['status_changed','checkpoint_reached','route_deviation','temperature_violation'].includes(e.event_type)
@@ -985,7 +1000,7 @@
           '<p>' + esc(shipment?.name || proof.shipment_id) + '</p><p>' + esc(C.label(proof.event_type)) +
           ' · ' + date(proof.created_at) + '</p>' + provenanceBadge(proof.source_trust) +
           proofJourney(proof) + '<p class="ops-proof-boundary">No blockchain confirmation</p>' +
-          '<div class="form-actions">' + action('Recheck test evidence', 'integritas-verify', proof.id) +
+          '<div class="form-actions">' + evidenceLink(state,proof.shipment_id) + action('Recheck test evidence', 'integritas-verify', proof.id) +
           action('Export test evidence', 'integritas-export', proof.id) + '</div>' +
           '<details class="ops-disclosure"><summary>Technical evidence</summary>' + fields([
             ['Proof ID', proof.id], ['Cargo event ID', proof.event_id], ['Network', proof.network],
@@ -1001,7 +1016,7 @@
         (state.nativeWorkspace ? '' : '<h2>Native Minima proof history · read-only</h2>') +
         '<div class="notice"><p>Submission, chain inclusion and physical sensor authenticity are different claims. Gateway confirmation is a past observation; Verify performs a fresh reader check. Test receipts are not blockchain transactions.</p></div>' +
         search(page, view, d) +
-        proofCards(selected(arr(d.proofs), view, 'created_at'), state.nativeWorkspace) +
+        proofCards(selected(arr(d.proofs), view, 'created_at'), state.nativeWorkspace,state) +
         (!arr(d.proofs).filter((p) => matches(p, view)).length
           ? empty(
               'No matching proof records',
