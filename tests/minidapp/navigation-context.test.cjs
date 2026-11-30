@@ -51,7 +51,7 @@ test('Lite landing, company context, all destinations, and Shipment entry points
 
 test('mobile menu exposes active route and returns focus without horizontal overflow', async () => {
   for (const [width, theme] of [[390, 'dark'], [320, 'light']]) {
-    const { page, context } = await fixturePage(width, theme, { ...session, pilot:true });
+    const { page, context } = await fixturePage(width, theme, { ...session, pilot:true }, {reducedMotion:'reduce'});
     try {
       const toggle = page.getByRole('button', {name:'Open navigation'});
       await page.locator('#lite-company-role').getByText('Owner · Demo workspace').waitFor();
@@ -61,6 +61,10 @@ test('mobile menu exposes active route and returns focus without horizontal over
       await page.keyboard.press('Enter');
       assert.equal(await page.locator('#navigation [aria-current="page"]').innerText(), 'Fleet Map');
       assert.equal(await page.evaluate(() => document.activeElement.id), 'nav-close');
+      assert.ok(await page.evaluate(() =>
+        document.querySelector('#workspace-home [data-product-name]').getBoundingClientRect().right <=
+        document.querySelector('#nav-close').getBoundingClientRect().left));
+      assert.equal(await page.locator('#workspace-label').innerText(), 'Northline · browser fixture · Owner');
       await capture(page, 'menu-' + width + '-' + theme);
       await page.keyboard.press('Escape');
       assert.equal(await page.evaluate(() => document.activeElement.id), 'menu-toggle');

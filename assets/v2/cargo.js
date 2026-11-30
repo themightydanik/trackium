@@ -1251,11 +1251,9 @@
     const customerMode = server.state.customerAccounts && customerScreen !== 'pairing';
     document.documentElement.classList.toggle('customer-mode', customerMode);
     document.documentElement.classList.toggle('lite-guest', lite && customerMode && !server.state.connected && !state.demo);
-    document.documentElement.classList.toggle('lite-session', lite && server.state.connected && !state.demo);
-    if (customerMode) {
-      $('#workspace-label').textContent = company || 'Customer workspace';
-      $('.connection-pill').textContent = server.state.connected ? 'Signed in' : 'Signed out';
-    }
+    if (customerMode || !context.hidden)
+      $('#workspace-label').textContent = [company || 'Customer workspace', role].filter(Boolean).join(' · ');
+    if (customerMode) $('.connection-pill').textContent = server.state.connected ? 'Signed in' : 'Signed out';
     updateGatewayStatus();
     const serverBanner = $('#server-banner');
     serverBanner.hidden = !server.state.connected || state.demo || customerMode || Boolean(session?.customer);

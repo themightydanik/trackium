@@ -3785,6 +3785,12 @@ h1,h2,h3 {overflow-wrap:anywhere;}
   .lite-workspace .ux-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
+  .lite-workspace .sidebar .brand {
+    gap: 8px;
+    padding-inline-end: 48px;
+    overflow-wrap: anywhere;
+  }
+  .lite-workspace .sidebar .brand > span:last-child { min-inline-size: 0; }
   .lite-workspace #main { padding-block-start: 20px; }
   .lite-workspace .workspace-main { padding-block-end: env(safe-area-inset-bottom, 0px); }
   .lite-workspace .page-heading { margin-bottom: 18px; padding-bottom: 15px; }
