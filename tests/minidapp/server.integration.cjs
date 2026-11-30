@@ -888,6 +888,7 @@ test('New customer registers, adds a company and creates a shipment visible on t
   await rename.getByLabel('New device name').fill('Renamed GL110');
   await rename.getByRole('button',{name:'Save device name'}).click();
   await page.getByRole('heading',{name:'Renamed GL110', exact:true}).waitFor();
+  await rename.locator('[data-ui-busy]').waitFor({state:'detached'});
   await page.locator('[data-customer-form="core-device-issue"] select[name=permission]').selectOption('view');
   await page.getByRole('button',{name:'Generate connection QR'}).click();
   await page.getByRole('img',{name:'Scan this one-time QR in Trackium Core'}).waitFor();
@@ -1085,6 +1086,7 @@ test('New customer registers, adds a company and creates a shipment visible on t
   await page.getByRole('button', {name:'Sign in',exact:true}).click();
   await page.getByRole('heading', {name:'Company settings',exact:true}).waitFor();
   assert.equal(new URL(page.url()).hash, '#settings');
+  await page.evaluate(() => window.TrackiumResume());
   await page.getByLabel('Company name').fill('Second browser company');
   await page.getByRole('button',{name:'Create company',exact:true}).click();
   await page.locator('#lite-company-name').getByText('Second browser company',{exact:true}).waitFor();

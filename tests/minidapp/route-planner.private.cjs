@@ -80,7 +80,7 @@ test('real customer route lifecycle with private Valhalla and PostgreSQL', {time
     assert.deepEqual((await (await restoredRead).json()).revision,stored);
     const inspector = owner.page.locator('#fleet-inspector');
     await inspector.getByRole('heading',{name:created.name,exact:true}).waitFor();
-    await inspector.locator('.fleet-summary').getByText('Proposed · v1',{exact:true}).waitFor();
+    await inspector.locator('.inspector-context').getByText('Proposed · v1',{exact:true}).waitFor();
     await owner.page.locator('.fleet-road-line').waitFor({state:'attached'});
     assert.equal(await owner.page.locator('.fleet-road-line').getAttribute('stroke-dasharray'),'4 8');
     assert.equal(stored.calculation.graph.id,process.env.ROUTING_GRAPH_RELEASE_ID);
