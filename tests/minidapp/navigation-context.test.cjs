@@ -37,7 +37,7 @@ test('Lite landing, company context, all destinations, and Shipment entry points
     await page.getByRole('link',{name:'Trackium Lite home'}).click();
     await page.waitForFunction(() => document.querySelector('#breadcrumb').textContent === 'Fleet Map');
     await navigate(page, 'dashboard');
-    await page.locator('.dispatch-record').getByRole('button', {name:'Open on Fleet Map'}).click();
+    await page.locator('.dispatch-feed').getByRole('button', {name:'Open on Fleet Map'}).click();
     await page.locator('#fleet-inspector-heading').getByText(fixture.shipment.name, {exact:true}).waitFor();
     await capture(page, 'fleet-1440-light');
     await navigate(page, 'shipments');

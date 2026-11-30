@@ -189,10 +189,8 @@ test('real Gateway serves both regional road datasets to one authenticated fleet
       await settle();
     }
     await page.evaluate(()=>location.hash='#dashboard');
-    await page.locator('.dispatch-map #workspace-map canvas').waitFor();
-    for (let i=0;i<8;i++) await map.getByRole('button',{name:'Zoom in'}).click();
-    await settle();
-    await shot('overview',map);
+    await page.getByRole('heading',{name:'Snapshot scope'}).waitFor();
+    assert.equal(await map.count(),0);
     await page.evaluate(()=>location.hash='#map');
     await page.locator('.fleet-map-canvas #workspace-map canvas').waitFor();
     assert.equal(await page.locator('#workspace-map canvas').count(),1);

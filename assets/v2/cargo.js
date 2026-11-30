@@ -626,6 +626,7 @@
       ) +
       summaryCard('Confirmed proofs', '00', '<span>No publishing integration</span>', 'proofs') +
       '</div>' +
+      (lite ? '<div class="dispatch-preview"><a class="button secondary" href="#map">Open Fleet Map</a>' :
       '<div class="dashboard-grid"><section class="panel map-panel"><div class="panel-heading"><div><h2>Fleet overview</h2><p>' +
       (state.demo
         ? '3 synthetic positions across Europe'
@@ -634,7 +635,7 @@
       icon('arrow') +
       '</a></div>' +
       mapSvg() +
-      '<div class="map-legend"><span><i class="dot teal-dot"></i> Moving / stationary</span><span><i class="dot amber-dot"></i> Attention</span><span class="muted">Illustrative view</span></div></section><section class="panel condition-panel">' +
+      '<div class="map-legend"><span><i class="dot teal-dot"></i> Moving / stationary</span><span><i class="dot amber-dot"></i> Attention</span><span class="muted">Illustrative view</span></div></section>') + '<section class="panel condition-panel">' +
       chart() +
       '</section></div>' +
       '<div class="dashboard-bottom"><section class="panel"><div class="panel-heading"><div><h2>Shipments in focus</h2><p>' +
@@ -988,6 +989,13 @@
       phase === 'unavailable' ? 'Gateway unavailable' : phase === 'expired' ? 'Session expired' :
       !connected ? 'Signed out' : stale ? 'Stale snapshot' : loading ? 'Checking Gateway' : 'Gateway snapshot';
     if (status.textContent !== label) status.textContent = label;
+    const freshness = $('#dispatch-freshness');
+    if (freshness) {
+      const message = stale ? 'Stale snapshot. Refresh to check for changes.' :
+        loading ? 'Refreshing the snapshot…' : '';
+      if (freshness.textContent !== message) freshness.textContent = message;
+      freshness.hidden = !message;
+    }
     if (stamp.dateTime !== (updated || '')) {
       stamp.dateTime = updated || '';
       stamp.textContent = updated ? new Date(updated).toLocaleTimeString() : 'Unavailable';

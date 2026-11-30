@@ -154,8 +154,7 @@
 
   const isLite = () => document.documentElement.classList.contains('lite-workspace');
   const heading = (page, state) =>
-    '<div class="page-heading' + (isLite() && page === 'dashboard' ? ' visual-overview-heading' : '') +
-    '"><div>' + (isLite() && state.session.customer ? '' :
+    '<div class="page-heading"><div>' + (isLite() && state.session.customer ? '' :
       '<div class="eyebrow">' + (state.session.customer ? esc(state.session.company_name) :
         'TRACKIUM LITE · TENANT WORKSPACE') + '</div>') + '<h1>' +
     {
@@ -168,7 +167,7 @@
       settings: state.session.customer ? 'Company settings' : 'Gateway settings'
     }[page] +
     '</h1><p>' +
-    (isLite() ? (page === 'map' ? '' : 'Gateway snapshot') : state.updated
+    (isLite() ? (['map','dashboard'].includes(page) ? '' : 'Gateway snapshot') : state.updated
       ? 'Observed ' + date(state.updated) + ' · loaded snapshot, not a live stream'
       : 'Waiting for an authenticated observation') +
     '</p></div>' +
@@ -556,47 +555,80 @@
   }
 
   function dispatchOverview(state) {
-    const d = state.data;
-    const active = d.shipments.filter(s => s.status === 'active');
-    const flagged = d.shipments.filter(s => s.route_violation || s.temperature_violation);
-    const recent = sorted(d.events, {sort: 'event_time', order: 'desc'}).slice(0, 4);
-    const devices = d.devices.filter(x => x.registry.identity_kind === 'physical');
-    const stats = [
-      ['Active shipments', active.length, 'shipments', 'shipments'],
-      ['Physical devices', devices.length, 'devices', 'devices'],
-      ['Shipments with issues', flagged.length, 'events', 'shipments'],
-      ['Integritas proof records', arr(d.integritas?.proofs).length, 'proofs', 'proofs']
+    const {data, session, updated, pages} = state;
+    if (session.customer && data.workspaceRoute !== 'dashboard')
+      return '<p class="loading-state" role="status">Loading the Overview snapshot…</p>';
+    const {shipments, events} = data;
+    const shipmentById = new Map(shipments.map(shipment => [shipment.id, shipment]));
+    const timestamp = value => Date.parse(value) || 0;
+    const byId = (a,b) => a.id.localeCompare(b.id);
+    const byRecentEvent = (a,b) => timestamp(b.event_time) - timestamp(a.event_time) || byId(a,b);
+    const orderedEvents = events.slice().sort(byRecentEvent);
+    const alertTypes = [
+      ['temperature_violation', 'temperature_violation', 'Temperature outside Cargo limits'],
+      ['route_violation', 'route_deviation', 'Route deviation']
     ];
-    const stages = [['Planned', ['draft']], ['In transit', ['active']], ['Arrived', ['delivered','completed']]];
-    const portfolio = '<ul class="dispatch-portfolio" aria-label="Shipment lifecycle breakdown">' +
-      stages.map(([label, statuses]) => {
-        const count = d.shipments.filter(s => statuses.includes(s.status)).length;
-        return '<li><span>' + label + '</span><meter aria-label="' + label + '" min="0" max="' +
-          Math.max(d.shipments.length, 1) + '" value="' + count + '"></meter><strong>' + count + '</strong></li>';
-      }).join('') + '</ul>';
-    const metrics = '<ul class="dispatch-stats" aria-label="Fleet at a glance">' +
-      stats.map(([label,n,icon,path]) =>
-        '<li><a class="ops-stat" href="#' + path + '"><span class="ops-glyph">' + glyph(icon) +
-        '</span><strong>' + n + '</strong><span>' + label + '</span></a></li>').join('') + '</ul>';
-    const activity = panel('Recent activity', recent.length ? '<ol class="dispatch-feed">' + recent.map(e =>
-      '<li data-view-key="activity:' + esc(e.id) + '"><span class="ops-glyph">' + glyph('events') +
-      '</span><div><strong>' + esc(eventName(e)) + '</strong><time>' + cargoEventTime(e) + '</time>' +
-      provenanceBadge(e.source_trust) + '</div>' + action('Event details', 'view-event', e.id) + '</li>'
-    ).join('') + '</ol><a class="text-link" href="#events">Open event history</a>' :
-      empty('No recorded activity', 'Shipment events appear here after the Gateway records them.', 'events'), 'dispatch-activity');
-    const board = panel('Dispatch board',
-      (active.length ? active.slice(0, 4).map(s => '<article class="dispatch-record" data-view-key="dispatch:' +
-        esc(s.id) + '"><header><h3>' + esc(s.name) + '</h3>' + provenanceBadge(s.source_trust) + '</header>' +
-        routeStrip(arr(s.checkpoints)) + action('Open on Fleet Map', 'map-entry', s.id) + '</article>').join('')
-        : empty('No active departures', 'Active shipments appear here with their planned checkpoints.', 'shipments')) +
-      '<a class="text-link" href="#shipments">Browse all shipments</a>', 'dispatch-board');
-
-    return metrics + '<div class="dispatch-stage"><section class="dispatch-map" aria-labelledby="dispatch-map-title">' +
-      '<header><div><h2 id="dispatch-map-title">Operations map</h2><p>Planned routes and eligible reported fixes</p></div>' +
-      '<a class="button secondary" href="#map">Explore map</a></header>' + map(d) + '</section>' +
-      '<div class="dispatch-sidebar"><section class="dispatch-brief" aria-labelledby="dispatch-lifecycle-title">' +
-      '<h2 id="dispatch-lifecycle-title">Shipment lifecycle</h2>' + portfolio + '</section>' +
-      activity + '</div></div>' + board;
+    const latestAlerts = new Map();
+    for (const event of orderedEvents) {
+      if (!shipmentById.has(event.shipment_id) || !alertTypes.some(([,type]) => type === event.event_type)) continue;
+      const key = event.shipment_id + '/' + event.event_type;
+      if (!latestAlerts.has(key)) latestAlerts.set(key,event);
+    }
+    const attention = shipments.flatMap(shipment => {
+      const flags = alertTypes.filter(([flag]) => shipment[flag] === true);
+      if (!flags.length) return [];
+      const alert = flags.map(([,type]) => latestAlerts.get(shipment.id + '/' + type))
+        .filter(Boolean).sort(byRecentEvent)[0];
+      return [{shipment,flags,alert}];
+    }).sort((a,b) => b.flags.length - a.flags.length ||
+      timestamp(b.alert?.event_time) - timestamp(a.alert?.event_time) ||
+      byId(a.shipment,b.shipment));
+    const stats = [
+      ['Loaded shipments',shipments.length],
+      ['Active · loaded snapshot',shipments.filter(s => s.status === 'active').length],
+      ['Delivered · loaded snapshot',shipments.filter(s => s.status === 'delivered').length],
+      ['Cargo alerts · loaded snapshot',attention.length],
+      ['Cargo events · loaded records',events.length]
+    ];
+    const scope = '<section class="dispatch-scope" aria-labelledby="dispatch-scope-title">' +
+      '<h2 id="dispatch-scope-title">Snapshot scope</h2><p>' +
+      (session.demo ? '<strong>Demo workspace · authorized demo data.</strong> ' : '') +
+      (pages.shipments.next ? 'Partial shipment page. More shipments are available in Shipments.' :
+        'No further shipment page reported.') +
+      ' Each snapshot loads one page of up to 25 shipments and up to 50 Cargo events per loaded shipment.</p>' +
+      '<p>' + (Number.isFinite(Date.parse(updated)) ? 'Snapshot loaded <time datetime="' + esc(updated) + '">' +
+        date(updated) + '</time>' : 'Refresh time unavailable') + '</p>' +
+      '<p id="dispatch-freshness" role="status" hidden></p>' +
+      (!shipments.length ? '<p>No shipments loaded in this snapshot.</p>' : '') +
+      '<dl class="dispatch-metrics">' + stats.map(([label,count]) =>
+        '<div><dt>' + label + '</dt><dd>' + count + '</dd></div>').join('') + '</dl></section>';
+    const board = panel('Shipments requiring attention',
+      '<p>Current Cargo flags on loaded shipments.</p>' +
+      (attention.length ? attention.slice(0, 6).map(({shipment,flags,alert}) =>
+        '<article class="dispatch-record" data-view-key="dispatch:' + esc(shipment.id) + '"><header><h3>' +
+        esc(shipment.name) + '</h3>' + badge('Cargo · ' + C.label(shipment.status).replace(/^./,letter => letter.toUpperCase())) + '</header><p>' +
+        flags.map(([, ,label]) => esc(label)).join(' · ') + '</p>' +
+        (alert && timestamp(alert.event_time) ? '<p>Latest loaded alert <time datetime="' + esc(alert.event_time) +
+          '">' + date(alert.event_time) + '</time></p>' : '') +
+        '<div class="dispatch-row-actions">' + provenanceBadge(shipment.source_trust) +
+        action('Open on Fleet Map','map-entry',shipment.id) + '</div></article>').join('') +
+        (attention.length > 6 ? '<p>Showing 6 of ' + attention.length + ' flagged shipments in this snapshot.</p>' : '') :
+        '<p>No Cargo attention flags in the loaded snapshot.</p>'), 'dispatch-board');
+    const activity = panel('Recent Cargo activity',
+      '<p>Up to 5 loaded Cargo events. The organization’s history may include other records.</p>' +
+      (orderedEvents.length ? '<ol class="dispatch-feed">' + orderedEvents.slice(0,5).map(event => {
+        const shipment = shipmentById.get(event.shipment_id);
+        return '<li data-view-key="activity:' + esc(event.id) + '"><span class="ops-glyph">' + glyph('events') +
+          '</span><div><strong>' + esc(eventName(event)) + '</strong><p>' +
+          (shipment ? esc(shipment.name) : 'Shipment unavailable in this snapshot') +
+          '</p><time>' + cargoEventTime(event) + '</time>' + provenanceBadge(event.source_trust) +
+          '</div>' + (shipment ? action('Open on Fleet Map','map-entry',shipment.id) : '') + '</li>';
+      }).join('') + '</ol>' : '<p>No Cargo events loaded in this snapshot.</p>') +
+      '<a class="text-link" href="#events">Open Events</a>', 'dispatch-activity');
+    return '<div class="dispatch-overview">' + scope + '<div class="dispatch-stage">' + board + activity +
+      '</div><nav class="dispatch-links" aria-label="Dispatch workspace">' +
+      '<a class="button secondary" href="#map">Open Fleet Map</a>' +
+      '<a class="button secondary" href="#shipments">Browse Shipments</a></nav></div>';
   }
 
   const roadStateLabel = state => ({active:'Active',approved:'Approved',proposed:'Proposed'})[state] ?? 'Unavailable';
