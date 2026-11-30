@@ -306,7 +306,11 @@ test(
     );
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     await page.getByRole('button', { name: 'Verify', exact: true }).first().waitFor();
-    assert.match(await page.locator('#main').innerText(), /No blockchain TXID/);
+    const testProof = page.locator('.minima-record').filter({hasText:'Minima · TEST_ONLY'}).first();
+    await testProof.getByRole('heading',{name:'Test-only · Publication not applicable',exact:true}).waitFor();
+    await testProof.getByText('Technical identifiers',{exact:true}).click();
+    const txpow = testProof.locator('.evidence-grid > div').filter({has:page.getByText('TxPoW',{exact:true})});
+    assert.match(await txpow.innerText(), /TxPoW\s+Not reported/);
     await page.getByRole('button', { name: 'Verify', exact: true }).first().click();
     await page.getByRole('heading', { name: 'Fresh node verification' }).waitFor();
     assert.match(await page.locator('#detail-dialog').innerText(), /TEST_ONLY_NOT_BLOCKCHAIN/);

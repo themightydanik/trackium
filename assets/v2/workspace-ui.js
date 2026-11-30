@@ -167,7 +167,7 @@
       settings: state.session.customer ? 'Company settings' : 'Gateway settings'
     }[page] +
     '</h1><p>' +
-    (isLite() ? (['map','dashboard'].includes(page) ? '' : 'Gateway snapshot') : state.updated
+    (isLite() ? (['map','dashboard','events','proofs'].includes(page) ? '' : 'Gateway snapshot') : state.updated
       ? 'Observed ' + date(state.updated) + ' · loaded snapshot, not a live stream'
       : 'Waiting for an authenticated observation') +
     '</p></div>' +
@@ -204,7 +204,8 @@
             '" ' +
             (view.filter === v ? 'selected' : '') +
             '>' +
-            esc(v === 'all' ? 'All records' : C.label(v)) +
+            esc(v === 'all' ? 'All records' : page === 'proofs' && isLite() && v === 'verified'
+              ? 'TEST_ONLY evidence checked' : C.label(v)) +
             '</option>'
         )
         .join('') +
@@ -252,7 +253,8 @@
       r.source_trust,
       r.event_type,
       r.shipment_id,
-      r.identity_kind
+      r.identity_kind,
+      r.shipmentName
     ].filter((v) => typeof v === 'string');
     return (
       (fields.join(' ') + ' ' + fields.map(C.label).join(' '))
@@ -472,6 +474,24 @@
     return id && isLite() && root.TrackiumEvidenceTimeline.allowed(state?.session) ?
       action('Open shipment timeline','open-evidence',id) : '';
   }
+  function investigationLinks(state,id) {
+    if (!id || !state || !isLite()) return '';
+    return action('Open on Fleet Map','map-entry',id) + evidenceLink(state,id);
+  }
+  function shipmentAssociation(record) {
+    return '<p>Shipment · ' + esc(record.shipmentName ||
+      (record.shipment_id ? 'Linked record outside this snapshot' : 'No explicit association')) + '</p>';
+  }
+  function evidenceScope(state, type) {
+    const more = state.pages?.shipments?.next ? ' More shipments are available in Shipments.' : '';
+    const limit = type === 'events' ? 'Up to 50 Cargo events per loaded shipment.' :
+      'Up to 50 Minima records per loaded shipment and 50 Integritas records when available.';
+    const count = state.data.shipments.length;
+    return '<p class="evidence-scope">Loaded snapshot · ' + count +
+      (count === 1 ? ' shipment. ' : ' shipments. ') + limit + more + ' The register may omit other records.</p>' +
+      '<p class="evidence-scope">Snapshot loaded · ' + date(state.updated) +
+      (type === 'proofs' ? '. Publication and integrity status come from stored records and separate checks.' : '.') + '</p>';
+  }
   function evidenceEventProvenance(event) {
     const sample = cargoObservation(event)?.payload;
     return root.TrackiumEvidenceTimeline.provenance({
@@ -485,7 +505,7 @@
       items
         .map(
           (p) =>
-            '<article class="panel server-content"><div class="section-title"><h2>' +
+            '<article class="panel server-content minima-record" data-view-key="minima:' + esc(p.id) + '"><div class="section-title"><h2>' +
             esc(C.label(p.commitment?.event_type || 'Proof')) +
             '</h2>' +
             badge(isLite() ? (p.mode === 'test' ? 'Minima · TEST_ONLY' : 'Minima commitment') : 'minima_native · ' + p.mode, 'synthetic') +
@@ -497,25 +517,26 @@
             value(p.required_depth) +
             '</p><p>Created ' +
             date(p.created_at) +
-            ' · checked ' +
+            (isLite() ? ' · Last publication check ' : ' · checked ') +
             date(p.last_checked_at) +
-            '</p><p>' +
-            (p.txpow_id ? 'TxPoW ' + esc(p.txpow_id) : 'No blockchain TXID') +
-            '</p><p>Shipment ' +
-            esc(p.shipment_id || 'Not reported') +
             '</p>' +
+            (isLite() ? shipmentAssociation(p) +
+              '<details class="ops-disclosure"><summary>Technical identifiers</summary>' +
+              fields([['Proof ID',p.id],['Shipment ID',p.shipment_id],['TxPoW',p.txpow_id]]) + '</details>' :
+              '<p>' + (p.txpow_id ? 'TxPoW ' + esc(p.txpow_id) : 'No blockchain TXID') +
+              '</p><p>Shipment ' + esc(p.shipment_id || 'Not reported') + '</p>') +
             (verificationEvidence[p.id]
-              ? '<p class="verification-evidence">Fresh node check: ' +
+              ? '<p class="verification-evidence">Integrity check against configured node: ' +
                 esc(verificationEvidence[p.id].result.verified ? 'passed' : 'not verified') +
                 ' · ' +
                 date(verificationEvidence[p.id].at) +
                 ' · ' +
                 esc(verificationEvidence[p.id].result.status) +
                 '</p>'
-              : '<p>Independent verification not established. Use Verify for a fresh configured-node observation.</p>') +
-            badge(p.commitment?.source_trust || 'unknown', 'synthetic') +
+              : '<p>No independent node check in this session. Verify requests a fresh integrity check.</p>') +
+            badge('Source trust · ' + (p.commitment?.source_trust || 'unknown'), 'synthetic') +
             '<div class="form-actions">' +
-            evidenceLink(state,p.shipment_id) +
+            investigationLinks(state,p.shipment_id) +
             action('Evidence details', 'view-proof', p.id) +
             action('Verify', 'proof-verify', p.id) +
             action('Export bundle', 'proof-export', p.id) +
@@ -812,7 +833,8 @@
       'aria-controls="fleet-inspector-body" aria-expanded="' + (view.fleetInspector ?? !matchMedia('(max-width: 1000px)').matches) +
       '">Details</button></header><div id="fleet-inspector-body">' +
       (view.navigationNotice ? '<p id="fleet-navigation-notice" role="status" tabindex="-1">' +
-        esc(view.navigationNotice) + '</p>' : '') +
+        esc(view.navigationNotice) + '</p>' + (view.investigationOrigin ? '<a class="button secondary" href="#' +
+          view.investigationOrigin + '">Return to ' + (view.investigationOrigin === 'events' ? 'Events' : 'Proofs') + '</a>' : '') : '') +
       (view.planner ? planner.render(view.planner,
         lifecycle.proposal(view.lifecycle,view.planner),data.devices,road?.revision) + lifecycle.nextAction(view.lifecycle) + routeHistory :
       selected ? (next ? '<section class="inspector-next" data-view-key="inspector-next" aria-labelledby="fleet-next-heading">' +
@@ -837,6 +859,8 @@
         '<h3 id="fleet-issues-heading">Issues and completion</h3>' + (activity.panel || '') +
         operations.completionPanel(view.operations) + '</section>' : '') +
       '<section class="inspector-section" data-view-key="inspector-history" aria-labelledby="fleet-history-heading"><h3 id="fleet-history-heading">History and details</h3>' +
+      (view.investigationOrigin ? '<p><a class="button secondary" href="#' + view.investigationOrigin +
+        '">Return to ' + (view.investigationOrigin === 'events' ? 'Events' : 'Proofs') + '</a></p>' : '') +
       root.TrackiumEvidenceTimeline.render(view.evidence) + (activity.history || '') +
       (events ? shipmentDisclosure('Shipment events',events) : '') +
       shipmentDisclosure('Technical details', (linked ? deviceFacts(linked) +
@@ -879,6 +903,8 @@
           '<div role="status" class="loading-state">Loading authenticated Gateway data…</div>'
         )
       );
+    if (isLite() && state.session.customer && ['events','proofs'].includes(page) && state.data.workspaceRoute !== page)
+      return heading(page,state) + '<p class="loading-state" role="status">Loading the authorized snapshot…</p>';
     const d = state.data,
       can = (scope) => state.session.scopes.includes(scope),
       old = () => {
@@ -1019,85 +1045,78 @@
           )
           .join('') +
         '</div>';
-    if (page === 'events')
-      body =
-        (isLite() ? '<div class="event-brief"><span class="ops-glyph">' + glyph('events') +
-          '</span><div>Warnings <strong>' + d.events.filter(isAlert).length + '</strong></div>' +
-          '<div>Recorded events <strong>' + d.events.length + '</strong></div></div>' : '') +
-        search(page, view, d) +
-        panel(
-          isLite() ? 'Cargo event register' : 'Recorded event timeline',
-          '<p>First 50 events per loaded shipment. Outbox status records delivery only.</p><ol class="ux-timeline event-register">' +
-            selected(d.events, view, 'event_time')
-              .map(
-                (e) =>
-                  '<li data-view-key="event:' + esc(e.id) + '" class="' +
-                  (isAlert(e) ? 'ops-event-alert' : 'ops-event') +
-                  (isLite() ? ' evidence-event-' + (e.event_type === 'telemetry_recorded' ? 'observation' :
-                    e.event_type === 'operational_status_changed' ? 'decision' : 'ledger') : '') +
-                  '"><span class="ops-glyph">' + glyph('events') + '</span><div class="section-title"><h3>' +
-                  esc(eventName(e)) +
-                  '</h3>' +
-                  (isLite() ? badge(evidenceEventProvenance(e)) : provenanceBadge(e.source_trust)) +
-                  '</div><p>' +
-                  (isLite() ? 'Shipment · ' : '') + esc(d.shipments.find((s) => s.id === e.shipment_id)?.name || e.shipment_id) +
-                  '</p>' +
-                  deviceLink(
-                    e.device_id || d.shipments.find((s) => s.id === e.shipment_id)?.device_id,
-                    d
-                  ) +
-                  '<p>Importance: ' +
-                  esc(e.severity || 'Not reported') +
-                  '</p><time>' +
-                  cargoEventTime(e) +
-                  '</time><p>' +
-                  esc(e.outbox_state || 'unknown') +
-                  ' · delivery only</p>' +
-                  evidenceLink(state,e.shipment_id) +
-                  action('Event details', 'view-event', e.id) +
-                  (state.session.pilot && state.session.integritas_proofs && ['owner','admin'].includes(state.session.role) &&
-                   ['status_changed','checkpoint_reached','route_deviation','temperature_violation'].includes(e.event_type)
-                    ? action('Prepare TEST_ONLY evidence','integritas-prepare',e.id) : '') +
-                  '</li>'
-              )
-              .join('') +
-            '</ol>'
-        ) +
-        (d.events.filter((e) => matches(e, view)).length
-          ? ''
-          : empty('No matching events', 'No event history matches the loaded snapshot.'));
+    const shipmentNames = ['events','proofs'].includes(page) ?
+      new Map(d.shipments.map(shipment => [shipment.id,shipment.name])) : null;
+    const withShipmentName = record => ({...record,shipmentName:shipmentNames.get(record.shipment_id)});
+    if (page === 'events') {
+      const events = isLite() ? d.events.map(withShipmentName) : d.events;
+      const rows = selected(events, view, 'event_time');
+      body = (isLite() ? evidenceScope(state,'events') +
+        '<div class="event-brief"><span class="ops-glyph">' + glyph('events') +
+        '</span><div>Cargo alerts <strong>' + events.filter(isAlert).length + '</strong></div>' +
+        '<div>Loaded Cargo events <strong>' + events.length + '</strong></div></div>' : '') +
+        search(page,view,{...d,events}) +
+        panel(isLite() ? 'Cargo event register' : 'Recorded event timeline',
+          '<p>' + (isLite() ? 'Cargo alerts reflect recorded conditions. Manual operational reports belong in Shipment history.' :
+            'First 50 events per loaded shipment. Outbox status records delivery only.') + '</p>' +
+          (rows.length ? '<ol class="ux-timeline event-register">' + rows.map(e =>
+            '<li data-view-key="event:' + esc(e.id) + '" class="' + (isAlert(e) ? 'ops-event-alert' : 'ops-event') +
+            '"><span class="ops-glyph">' + glyph('events') + '</span><div class="section-title"><h3>' +
+            esc(eventName(e)) + '</h3>' + (isLite() ? badge(evidenceEventProvenance(e)) : provenanceBadge(e.source_trust)) +
+            '</div>' + (isLite() ? shipmentAssociation(e) :
+              '<p>' + esc(shipmentNames.get(e.shipment_id) || e.shipment_id) + '</p>') +
+            (e.severity ? '<p>Severity · ' + esc(e.severity) + '</p>' : '') +
+            '<time>' + cargoEventTime(e) + '</time>' +
+            (isLite() ? '<p>Source trust · ' + esc(e.source_trust || 'unknown') + '</p>' :
+              '<p>' + esc(e.outbox_state || 'unknown') + ' · delivery only</p>') +
+            ((e.device_id || !isLite()) ? deviceLink(e.device_id || d.shipments.find(s => s.id === e.shipment_id)?.device_id,d) : '') +
+            '<div class="form-actions">' + investigationLinks(state,e.shipment_id) +
+            action('Event details','view-event',e.id) +
+            (state.session.pilot && state.session.integritas_proofs && ['owner','admin'].includes(state.session.role) &&
+              ['status_changed','checkpoint_reached','route_deviation','temperature_violation'].includes(e.event_type)
+              ? action('Prepare TEST_ONLY evidence','integritas-prepare',e.id) : '') + '</div></li>'
+          ).join('') + '</ol>' : empty(events.length ? 'No matching events' : 'No Cargo events loaded',
+            events.length ? 'Adjust the search or filter for the loaded snapshot.' : 'The authorized snapshot contains no Cargo events.')));
+    }
+    const integritasProofs = page === 'proofs' ? arr(d.integritas?.proofs).map(proof =>
+      withShipmentName({...proof,state:proof.status,mode:'test'})) : [];
+    const minimaProofs = page === 'proofs' && !state.session.demo ? arr(d.proofs) : [];
+    const searchableMinima = isLite() ? minimaProofs.map(proof =>
+      withShipmentName({...proof,event_type:proof.commitment?.event_type,source_trust:proof.commitment?.source_trust})) :
+      minimaProofs;
+    if (page === 'proofs' && isLite())
+      body = evidenceScope(state,'proofs') + search(page,view,{...d,proofs:[...integritasProofs,...searchableMinima]});
     if (page === 'proofs' && d.integritas) {
-      const cards = d.integritas.proofs.map(proof => {
+      const cards = selected(integritasProofs,view,'created_at').map(proof => {
         const label = ({
           prepared: 'Evidence prepared', pending: 'Awaiting processing', submitted: 'Submitted to test transport',
           anchored: 'Provider reports an anchor', verified: 'Test evidence checked',
           unknown: 'Result unknown', failed: 'Processing failed'
         })[proof.status] || 'Result unknown';
-        const shipment = d.shipments.find(record => record.id === proof.shipment_id);
         return '<article class="ops-proof" data-view-key="integritas:' + esc(proof.id) +
           '"><header><span class="ops-glyph">' + glyph('proofs') + '</span><div><h3>Integritas · TEST_ONLY</h3>' +
           '<strong>' + esc(label) + '</strong></div></header>' +
-          '<p>' + esc(shipment?.name || proof.shipment_id) + '</p><p>' + esc(C.label(proof.event_type)) +
+          shipmentAssociation(proof) + '<p>' + esc(C.label(proof.event_type)) +
           ' · ' + date(proof.created_at) + '</p>' + provenanceBadge(proof.source_trust) +
           proofJourney(proof) + '<p class="ops-proof-boundary">No blockchain confirmation</p>' +
-          '<div class="form-actions">' + evidenceLink(state,proof.shipment_id) + action('Recheck test evidence', 'integritas-verify', proof.id) +
+          '<div class="form-actions">' + investigationLinks(state,proof.shipment_id) + action('Recheck test evidence', 'integritas-verify', proof.id) +
           action('Export test evidence', 'integritas-export', proof.id) + '</div>' +
           '<details class="ops-disclosure"><summary>Technical evidence</summary>' + fields([
-            ['Proof ID', proof.id], ['Cargo event ID', proof.event_id], ['Network', proof.network],
+            ['Proof ID', proof.id], ['Shipment ID', proof.shipment_id], ['Cargo event ID', proof.event_id], ['Network', proof.network],
             ['Operation ID', proof.operation_id], ['Error', proof.error]
           ]) + '</details></article>';
       });
-      body = panel('Integritas proofs', cards.length ? '<div class="lite-proof-grid">' + cards.join('') + '</div>'
-        : empty('No Integritas proofs', 'Ask the tenant owner to prepare test evidence.'));
+      body += panel('Integritas proofs', cards.length ? '<div class="lite-proof-grid">' + cards.join('') + '</div>'
+        : empty(integritasProofs.length ? 'No matching Integritas proofs' : 'No Integritas proofs loaded', 'The current view contains no test evidence records.'));
     }
     if (page === 'proofs' && !state.session.demo) {
       const controls = state.nativeWorkspace ? old().querySelector('section.panel.server-content') : null;
       body +=
         (state.nativeWorkspace ? '' : '<h2>Native Minima proof history · read-only</h2>') +
         '<div class="notice"><p>Submission, chain inclusion and physical sensor authenticity are different claims. Gateway confirmation is a past observation; Verify performs a fresh reader check. Test receipts are not blockchain transactions.</p></div>' +
-        search(page, view, d) +
-        proofCards(selected(arr(d.proofs), view, 'created_at'), state.nativeWorkspace,state) +
-        (!arr(d.proofs).filter((p) => matches(p, view)).length
+        (isLite() ? '' : search(page, view, d)) +
+        proofCards(selected(searchableMinima, view, 'created_at'), state.nativeWorkspace,state) +
+        (!searchableMinima.some(p => matches(p,view))
           ? empty(
               'No matching proof records',
               'Publication stays governed by the existing owner policy.'
@@ -1106,6 +1125,8 @@
         (controls ? '<details class="panel ux-advanced" id="native-publisher-controls"><summary>Advanced publisher policy & Local Core exchange</summary>' +
           controls.innerHTML + '</details>' : '');
     }
+    if (page === 'proofs' && isLite() && !d.integritas)
+      body += '<p>Integritas test evidence is unavailable in this workspace.</p>';
     if (page === 'settings' && state.session.customer)
       body = '<div class="settings-workbench"><section aria-label="Appearance">' + TrackiumAppearance.form() +
         '</section>' + (d.notifications ? '<section aria-label="Notifications">' + notificationPanel(d.notifications) +
@@ -1257,7 +1278,7 @@
       action('Older observations', 'history-older', device.registry.id, !history?.page?.next_cursor) +
       '</nav></section>';
   }
-  function detail(type, id, data, evidence = {}, observed, history) {
+  function detail(type, id, data, evidence = {}, observed, history, session) {
     verificationEvidence = evidence;
     let title = 'Reported evidence',
       body = '',
@@ -1336,7 +1357,8 @@
             )
             .join('') || 'No events'
         ) +
-        shipmentDisclosure('Linked proofs', proofCards(arr(data.proofs).filter((p) => p.shipment_id === id), data.nativeWorkspace)) + '</div>';
+        shipmentDisclosure('Linked proofs', proofCards(arr(data.proofs).filter(p => p.shipment_id === id)
+          .map(proof => ({...proof,shipmentName:record.name})), data.nativeWorkspace)) + '</div>';
     } else if (type === 'device') {
       const d = data.devices.find((x) => x.registry.id === id);
       if (!d) return null;
@@ -1377,10 +1399,10 @@
               [
                 'Device',
                 record.commitment?.device_id ||
-                  data.shipments.find((s) => s.id === record.shipment_id)?.device_id
+                  (!isLite() ? data.shipments.find((s) => s.id === record.shipment_id)?.device_id : null)
               ],
               ['Created', record.created_at],
-              ['State', stateLabel(record)],
+              ['Publication status', isLite() ? root.TrackiumEvidenceTimeline.publication(record) : stateLabel(record)],
               ['Confirmations', record.confirmations],
               ['Required depth', record.required_depth],
               ['Last checked', record.last_checked_at],
@@ -1396,10 +1418,11 @@
               ['Source trust', record.source_trust],
               ['SHA-256', record.sha256],
               ['Previous hash', record.previous_hash],
-              ['Outbox', record.outbox_state]
+              ['Outbox message delivery', record.outbox_state]
             ]
       );
     }
+    const minimized = isLite() && session?.role === 'viewer' && ['event','proof'].includes(type);
     return (
       '<h2 id="dialog-title">' +
       esc(title) +
@@ -1407,10 +1430,10 @@
       body +
       '<p>Last successful workspace fetch: ' +
       date(observed) +
-      '</p><details class="ux-advanced"><summary>' +
+      '</p>' + (minimized ? '' : '<details class="ux-advanced"><summary>' +
       (type === 'device' ? 'Initial workspace snapshot (raw)' : 'Advanced Raw Data') +
       '</summary><pre>' + esc(JSON.stringify(record, null, 2)) +
-      '</pre></details>'
+      '</pre></details>')
     );
   }
   function stopFields(p, i) {

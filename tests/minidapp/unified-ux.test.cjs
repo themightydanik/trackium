@@ -64,7 +64,11 @@ test('Core keeps native publisher controls while Lite exposes native proof histo
     await core.page.getByText('Advanced publisher policy & Local Core exchange').click();
     await core.page.getByRole('button', { name: 'Refresh', exact: true }).click();
     await core.page.locator('#native-publisher-controls[open]').waitFor();
-    assert.ok(await core.page.getByRole('button', { name: 'Check Core / wallet readiness' }).isEnabled());
+    await core.page.getByRole('button', { name: 'Check Core / wallet readiness' }).click();
+    const readiness = core.page.getByRole('dialog', { name: 'Core readiness observation' });
+    await readiness.getByText('connected peers', { exact: true }).waitFor();
+    assert.match(await readiness.innerText(), /connected peers\s+2/);
+    await core.page.keyboard.press('Escape');
     assert.ok(await core.page.getByRole('button', { name: 'Import exchange & download acknowledgement' }).isEnabled());
     const download = core.page.waitForEvent('download');
     await core.page.getByRole('button', { name: 'Export Local Core job' }).click();
@@ -73,11 +77,14 @@ test('Core keeps native publisher controls while Lite exposes native proof histo
 
     await lite.page.locator('#navigation a[href="#proofs"]').click();
     await lite.page.getByText('Native Minima proof history · read-only').waitFor();
-    await lite.page.getByText('No Integritas proofs', { exact: true }).waitFor();
+    await lite.page.getByText('No Integritas proofs loaded', { exact: true }).waitFor();
     assert.equal(await lite.page.getByRole('button', { name: 'Verify', exact: true }).count(), 1);
     assert.equal(await lite.page.getByRole('button', { name: 'Export bundle' }).count(), 1);
     assert.equal(await lite.page.getByRole('button', { name: 'Export Local Core job' }).count(), 0);
     assert.equal(await lite.page.locator('#local-exchange-form').count(), 0);
+    const observation = await lite.page.evaluate(() =>
+      TrackiumServerView.observation('Readiness fixture', { connected_peers: 2 }));
+    assert.match(observation, /Readiness fixture[\s\S]*connected peers/);
   } finally {
     await core.context.close();
     await lite.context.close();
@@ -185,7 +192,7 @@ test('Lite dispatch views tie diagrams to loaded records and keep test proofs ex
     await page.keyboard.press('Escape');
 
     await navigate('events', 'Event history');
-    assert.match(await page.locator('.event-brief').innerText(), /Warnings\s+1/);
+    assert.match(await page.locator('.event-brief').innerText(), /Cargo alerts\s+1/);
     await page.locator('.ops-event-alert').getByRole('button', {name: 'Event details'}).click();
     await page.locator('#detail-dialog[open]').waitFor();
     await page.keyboard.press('Escape');

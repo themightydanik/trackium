@@ -4307,3 +4307,16 @@ html[data-tc-theme=dark] .fleet-map-workspace { --planner-route: #d2a9ff; }
 [data-open-map-state="delayed"] + .vector-map-status .open-map-delay { display: inline; }
 [data-open-map-state="delayed"] + .vector-map-status span:not(.open-map-delay) { display: none; }
 :is([data-open-map-state="loading"], [data-open-map-state="delayed"]) .trackium-openfreemap { visibility: hidden; }
+
+/* Keep evidence cards and long technical references inside narrow workspaces. */
+.lite-workspace :is(.event-register, .lite-proof-grid, .minima-record) {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.lite-workspace :is(.event-register, .lite-proof-grid, .minima-record) .button {
+  white-space: normal;
+}
+.lite-workspace .evidence-scope { color: var(--tc-text-secondary); }
+.lite-workspace .event-register .section-title { margin-block-end: .45rem; }
+.lite-workspace .event-register p { margin-block: .35rem; }
+.lite-workspace .event-register .form-actions { margin-block-start: .65rem; gap: .5rem; }
