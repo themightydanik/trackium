@@ -81,7 +81,7 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
 
     if (p === '/v1/session')
       data = {
-        ...(source.customer ? {customer:true, role:source.role || 'owner', company_name:'Northline · browser fixture'} : {}),
+        ...(source.customer ? {customer:true, role:source.role || 'owner', company_name:source.companyName || 'Northline · browser fixture'} : {}),
         ...(source.sessionId && {id:source.sessionId}),
         ...(source.accountId && {account_id:source.accountId}),
         tenant_id: source.tenant ?? 'synthetic-browser-fixture',

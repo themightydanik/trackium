@@ -170,6 +170,8 @@ test('timeline discards obsolete requests after shipment, tenant and session cha
       fixtureSource.evidence = () => pageOf([record('closure','redacted','shipment_closed',{data:{method:'manual'}})]);
       await page.evaluate(()=>window.TrackiumResume());
       assert.equal(await panel(page).getByText('Unverified physical observation').count(),0);
+      assert.equal(await page.locator('#fleet-inspector-heading').innerText(),'Shipment Inspector');
+      await select(page,other.id);
       await open(page);
       await panel(page).getByRole('heading',{name:'Closure receipt'}).waitFor();
       fixtureSource.tenant = 'another-tenant';

@@ -61,9 +61,10 @@
     const other = account.companies.filter(item => item.name && item.id !== account.tenant_id);
     return '<section class="panel customer-access"><h2>' + esc(account.company_name || 'Set up your company') + '</h2>' +
       (account.role ? '<p>' + esc(title(account.role)) + ' · ' + esc(account.email) + '</p>' : '') +
-      (other.length ? form('switch', '<label class="field-label">Company<select name="company">' +
+      (other.length ? form('switch', '<div class="field-label"><label for="company-choice">Company</label>' +
+        '<select id="company-choice" name="company">' +
         other.map(item => '<option value="' + esc(item.id) + '">' + esc(item.name) + '</option>').join('') +
-        '</select></label>', 'Switch company') : '') +
+        '</select></div>', 'Switch company') : '') +
       '<div class="ops-company-actions"><section><h3>Create a company</h3>' +
       form('company', field('Company name','name'), 'Create company') + '</section><section><h3>Join a company</h3>' +
       form('accept', field('Invitation code','code','text','one-time-code'), 'Join company') + '</section></div>' +

@@ -140,7 +140,9 @@
         draft = recovery.draft;
         return draft;
       },
-      discardSuspendedSave() { suspended = null; },
+      discardSuspendedSave(identity) {
+        if (suspended?.identity !== identity) suspended = null;
+      },
       close(force = false) {
         if (!force && (draft?.saveInput || draft?.saving)) return false;
         if (!draft) return true;

@@ -156,7 +156,7 @@ test('real OpenFreeMap through the scoped Gateway page and worker policies',
         await page.locator('.fleet-road-line').waitFor({state:'detached'});
         await calculated.check();
         await page.locator('.fleet-road-line').waitFor({state:'attached'});
-        for (const name of ['Planned','Reported GPS']) {
+        for (const name of ['Planned','Device observations']) {
           const toggle = page.getByRole('checkbox',{name,exact:true});
           await toggle.uncheck();
           await toggle.check();

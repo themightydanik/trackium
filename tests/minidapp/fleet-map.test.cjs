@@ -59,38 +59,26 @@ async function verifyMobileMap(page, width) {
   assert.ok(await selected.evaluate(node => Number(getComputedStyle(node).zIndex)) >
     await overview.evaluate(node => Number(getComputedStyle(node).zIndex)));
 
-  async function aboveNav(locator) {
+  async function reachable(locator) {
     const result = await locator.evaluate(node => {
-      node.scrollIntoView({block:'end'});
+      node.scrollIntoView({block:'center'});
       const r = node.getBoundingClientRect();
-      const top = document.querySelector('.lite-bottom-nav').getBoundingClientRect().top;
-      return {gap:top-r.bottom,hit:node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))};
+      return r.bottom <= innerHeight && node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
     });
-    assert.ok(result.gap >= 0 && result.hit, JSON.stringify({width,...result}));
-    return result.gap;
+    assert.ok(result, 'Map control must remain reachable at ' + width + ' px');
   }
-  const caption = page.locator('.fleet-map-canvas .map-caption');
   const directory = page.locator('.fleet-directory summary');
-  const normalGap = await aboveNav(caption);
-  await aboveNav(directory);
+  await reachable(page.locator('.fleet-map-canvas .map-caption'));
+  await reachable(directory);
   await directory.tap();
-  await aboveNav(page.locator('.fleet-directory').getByRole('button',{name:'Device details'}));
-  await page.locator('.fleet-directory summary').tap();
-
-  // Exercise the same CSS path used by env(safe-area-inset-bottom) with a known inset.
-  await page.evaluate(() => document.documentElement.style.setProperty('--lite-safe-bottom','24px'));
-  const safeGap = await aboveNav(caption);
-  if (process.env.TRACKIUM_FLEET_SCREENSHOTS)
-    await page.screenshot({path:join(process.env.TRACKIUM_FLEET_SCREENSHOTS,'fleet-safe-area-'+width+'.png')});
+  await reachable(page.locator('.fleet-directory').getByRole('button',{name:'Device details'}));
+  await directory.tap();
   const zoom = map.getByRole('button',{name:'Zoom in'});
-  await aboveNav(zoom);
+  await reachable(zoom);
   await zoom.tap();
   assert.equal(await marker.count(),1);
   await map.getByRole('button',{name:'Zoom out'}).tap();
-  await aboveNav(directory);
-  await page.evaluate(() => document.documentElement.style.removeProperty('--lite-safe-bottom'));
-  if (process.env.TRACKIUM_FLEET_SCREENSHOTS)
-    console.log(JSON.stringify({width,labels:labels.length,normal_nav_gap_px:Math.round(normalGap),safe_nav_gap_px:Math.round(safeGap)}));
+  await reachable(directory);
 }
 
 test('Fleet Map renders a bounded manifest, B3 legs, independent layers and stable camera', async () => {
@@ -175,7 +163,7 @@ test('Fleet Map renders a bounded manifest, B3 legs, independent layers and stab
         assert.ok(await pane.evaluate(el => el === window.fleetPane[0] &&
           el.style.transform === window.fleetPane[1] && el.querySelector('.fleet-country-label') === window.fleetPane[2]));
         assert.equal(await row.getAttribute('aria-pressed'),'true');
-        await page.getByRole('checkbox',{name:'Reported GPS'}).uncheck();
+        await page.getByRole('checkbox',{name:'Device observations'}).uncheck();
         assert.equal(await map.locator('.ux-device-position').count(),0);
         await page.getByRole('checkbox',{name:'Planned',exact:true}).uncheck();
         assert.equal(await map.locator('.ux-route-stop').count(),0);

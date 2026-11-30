@@ -155,8 +155,9 @@
   const isLite = () => document.documentElement.classList.contains('lite-workspace');
   const heading = (page, state) =>
     '<div class="page-heading' + (isLite() && page === 'dashboard' ? ' visual-overview-heading' : '') +
-    '"><div><div class="eyebrow">' +
-    (state.session.customer ? esc(state.session.company_name) : 'TRACKIUM LITE · TENANT WORKSPACE') + '</div><h1>' +
+    '"><div>' + (isLite() && state.session.customer ? '' :
+      '<div class="eyebrow">' + (state.session.customer ? esc(state.session.company_name) :
+        'TRACKIUM LITE · TENANT WORKSPACE') + '</div>') + '<h1>' +
     {
       dashboard: 'Overview',
       shipments: 'Shipments',
@@ -586,7 +587,7 @@
     const board = panel('Dispatch board',
       (active.length ? active.slice(0, 4).map(s => '<article class="dispatch-record" data-view-key="dispatch:' +
         esc(s.id) + '"><header><h3>' + esc(s.name) + '</h3>' + provenanceBadge(s.source_trust) + '</header>' +
-        routeStrip(arr(s.checkpoints)) + action('Open shipment', 'view-shipment', s.id) + '</article>').join('')
+        routeStrip(arr(s.checkpoints)) + action('Open on Fleet Map', 'map-entry', s.id) + '</article>').join('')
         : empty('No active departures', 'Active shipments appear here with their planned checkpoints.', 'shipments')) +
       '<a class="text-link" href="#shipments">Browse all shipments</a>', 'dispatch-board');
 
@@ -715,7 +716,7 @@
         : 'Choose a point on the map or press Enter to use the map center.') + '</p>' : '') +
       map(data,true,true,routeState) +
       '<div class="fleet-map-toolbar"><fieldset><legend class="sr-only">Map layers</legend>' +
-      [['planned','Planned'],['calculated','Road route'],['observed','Reported GPS']].map(([key,label]) =>
+      [['planned','Planned'],['calculated','Road route'],['observed','Device observations']].map(([key,label]) =>
         '<label><input type="checkbox" data-fleet-layer="' + key + '" ' + (layers[key] !== false ? 'checked' : '') + '>' +
         '<span>' + label + '</span></label>').join('') + '</fieldset>' +
           '</div>' +
@@ -742,11 +743,13 @@
       (planner.allowed(state.session) ? newShipment : '') + '</div>' +
       explorer + canvas +
       '<section class="fleet-context" id="fleet-inspector" aria-label="Shipment context">' +
-      '<header><div><h2>' + (selected ? esc(selected.name) : 'Shipment Inspector') + '</h2>' +
+      '<header><div><h2 id="fleet-inspector-heading" tabindex="-1">' + (selected ? esc(selected.name) : 'Shipment Inspector') + '</h2>' +
       (selected ? shipmentStatus(selected,state,policyManaged) : '') +
       '</div><button type="button" class="button secondary fleet-sheet-toggle" data-fleet-panel="inspector" ' +
       'aria-controls="fleet-inspector-body" aria-expanded="' + (view.fleetInspector ?? !matchMedia('(max-width: 1000px)').matches) +
       '">Details</button></header><div id="fleet-inspector-body">' +
+      (view.navigationNotice ? '<p id="fleet-navigation-notice" role="status" tabindex="-1">' +
+        esc(view.navigationNotice) + '</p>' : '') +
       (view.planner ? planner.render(view.planner,
         root.TrackiumRouteLifecycle.proposal(view.lifecycle,view.planner),data.devices,road?.revision) :
       (selected ? '<div class="fleet-context-actions">' +
@@ -758,7 +761,7 @@
         (selected.status === 'draft' && !selected.archived_at && planner.allowed(state.session) ?
           '<button type="button" class="button secondary" data-planner="edit-shipment">Edit draft</button>' : '') +
         shipmentWorkspaceActions(selected,state) + '</div>' : '') +
-      '<div class="fleet-route-summary"><h3>Calculated road route</h3>' + fleetRoute(road,selected,state.session.customer) +
+      '<div class="fleet-route-summary"><h3>Road route</h3>' + fleetRoute(road,selected,state.session.customer) +
       '</div>' + root.TrackiumShipmentOperations.render(view.operations,routeState ?
         roadStateLabel(routeState) : ({none:'No saved route',pending:'No active revision',
           unavailable:'Unavailable',changed:'Refreshing'})[road?.status] ?? 'Loading') + root.TrackiumEvidenceTimeline.render(view.evidence) + (selected ? shipmentDisclosure('Planned checkpoints',

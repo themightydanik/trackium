@@ -3,6 +3,12 @@
   const enabled = (root.location.pathname || '').startsWith('/app/');
   const nativeWorkspace = root.location.pathname === '/app/core';
   const customerAccounts = document.documentElement.dataset.customerAccounts === 'true';
+  function sessionScope(session) {
+    if (!session) return 'unpaired';
+    return JSON.stringify([session.id, session.tenant_id, session.account_id, session.role,
+      session.kind, session.audience, session.expires_at, session.customer, session.demo, session.pilot,
+      [...(session.scopes || [])].sort()]);
+  }
   function create(onChange) {
     const state = {
       enabled,
@@ -46,6 +52,7 @@
       onChange(state, reason);
     }
     function clear(message = '', phase = 'unpaired') {
+      if (!['offline', 'unavailable', 'reconnecting'].includes(phase)) fleetSelection(null);
       clearRoadRoute();
       state.lastRoadRoute = null;
       nextSnapshotAt = 0;
@@ -101,7 +108,7 @@
         clearTimeout(timeout);
         signal?.removeEventListener('abort', abort);
       }
-      if (signal && (generation !== requestVersion || signal.aborted))
+      if (generation !== requestVersion || signal?.aborted)
         throw new DOMException('Workspace changed', 'AbortError');
       if (!res.ok) {
         if (res.status === 401 && !path.startsWith('/v1/account/') && requestVersion === generation) {
@@ -142,8 +149,8 @@
     async function refresh(background = false) {
       if (!state.connected || (background && (document.hidden || state.loading))) return;
       clearTimeout(timer);
-      const version = generation,
-        serial = ++refreshSerial;
+      let version = generation;
+      const serial = ++refreshSerial;
       state.loading = true;
       foreground = !background;
       if (!background) change(quiet && state.data ? 'status' : undefined);
@@ -155,6 +162,19 @@
           clear('Browser session changed. Check the new session to continue.', 'expired');
           change();
           return;
+        }
+        if (sessionScope(state.session) !== sessionScope(session)) {
+          const account = state.account?.account_id === session.account_id && state.account
+            ? { ...state.account, ...session } : null;
+          version = ++generation;
+          clear('', 'checking');
+          state.connected = true;
+          state.account = account;
+          state.session = session;
+          state.loading = true;
+          foreground = !background;
+          csrf = session.csrf;
+          change();
         }
         // Fleet Map can reuse the previous full manifest while authorization is checked.
         // Other views retain their existing cadence for events, device history and proofs.
@@ -168,8 +188,9 @@
         const route = root.location.hash.slice(1) || (session.customer ? 'map' : '');
         const shipmentView = !nativeWorkspace && session.customer && ['map','shipments'].includes(route)
           ? shipmentViews[route] || 'working' : '';
-        if (loadedShipmentView !== shipmentView) {
-          loadedShipmentView = shipmentView;
+        const shipmentPage = shipmentView ? route + ':' + shipmentView : '';
+        if (loadedShipmentView !== shipmentPage) {
+          loadedShipmentView = shipmentPage;
           state.pages.shipments = {cursor:null,previous:[],next:null};
         }
         const [shipments, devices, simulations, publisher, notifications, integritas] = await Promise.all([
@@ -191,16 +212,22 @@
           !nativeWorkspace && session.integritas_proofs ? request('/v1/integritas/proofs') : null
         ]);
         const current = () => version === generation && serial === refreshSerial;
-        const details = await readBatches(shipments.shipments, (s) => request('/v1/shipments/' + s.id), current);
         const pinnedId = route === 'map' && (revealedShipment || fleetSelection());
-        if (pinnedId && !details.some(item=>item.id === pinnedId)) {
-          const pinned = await request('/v1/shipments/' + encodeURIComponent(pinnedId)).catch(error => {
+        async function readShipment(id) {
+          try {
+            return await request('/v1/shipments/' + encodeURIComponent(id));
+          } catch (error) {
             if ([403,404].includes(error.status)) return null;
             throw error;
-          });
-          if (pinned) details.unshift(pinned);
-          else if (pinnedId === fleetSelection()) fleetSelection(null);
+          }
         }
+        const details = (await readBatches(shipments.shipments, row => readShipment(row.id), current)).filter(Boolean);
+        if (pinnedId && !shipments.shipments.some(item => item.id === pinnedId)) {
+          const pinned = await readShipment(pinnedId);
+          if (pinned) details.unshift(pinned);
+        }
+        if (pinnedId && current() && !details.some(item => item.id === pinnedId) && pinnedId === fleetSelection())
+          fleetSelection(null);
         const deviceDetails = await readBatches(
           devices.devices, async (d) => ({
             registry: d,
@@ -225,6 +252,7 @@
         csrf = session.csrf;
         state.data = {
           nativeWorkspace,
+          workspaceRoute: route,
           shipments: details,
           devices: deviceDetails,
           simulations: simulations.simulations,
@@ -253,15 +281,23 @@
         change();
       }
       schedulePoll();
+      return state.data;
     }
     function fleetSelection(id) {
+      const key = 'trackium:fleet:selection';
       const session = state.session;
-      if (!session?.id || !session.tenant_id) return null;
-      const key = 'trackium:fleet:' + session.tenant_id + ':' + session.id;
       try {
-        if (id === undefined) return sessionStorage.getItem(key);
-        if (id) sessionStorage.setItem(key,id);
-        else sessionStorage.removeItem(key);
+        if (id === null) {
+          sessionStorage.removeItem(key);
+        } else if (session?.id && session.tenant_id) {
+          const scope = sessionScope(session);
+          if (id !== undefined) sessionStorage.setItem(key, JSON.stringify({scope,id}));
+          else {
+            const selection = JSON.parse(sessionStorage.getItem(key));
+            if (selection?.scope === scope) return selection.id;
+            if (selection) sessionStorage.removeItem(key);
+          }
+        }
       } catch { /* Storage may be disabled in a WebView. */ }
       return null;
     }
@@ -269,6 +305,7 @@
       state,
       request,
       fleetSelection,
+      sessionScope: () => sessionScope(state.session),
       watchRoadRoute(id, retry = false) {
         if (!id || !state.connected || !state.session?.customer || nativeWorkspace) {
           clearRoadRoute();
@@ -355,11 +392,12 @@
           }
           const session = account || await request('/v1/session');
           if (version !== generation) return;
-          if (state.session && (state.session.id !== session.id || state.session.tenant_id !== session.tenant_id))
+          if (state.session && sessionScope(state.session) !== sessionScope(session))
             clear();
           state.connected = true;
           state.account = account || null;
           state.session = session;
+          fleetSelection();
           csrf = session.csrf;
           await refresh();
         } catch (e) {

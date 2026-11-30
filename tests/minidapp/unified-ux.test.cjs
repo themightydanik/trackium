@@ -171,7 +171,8 @@ test('Lite dispatch views tie diagrams to loaded records and keep test proofs ex
     const dispatch = page.locator('.dispatch-record');
     assert.match(await dispatch.innerText(), /synthetic/i);
     assert.match(await dispatch.getByRole('list', { name: 'Planned checkpoints' }).innerText(), /Start\s+Planned/);
-    await dispatch.getByRole('button', { name: 'Open shipment' }).click();
+    await dispatch.getByRole('button', { name: 'Open on Fleet Map' }).click();
+    await page.locator('#fleet-inspector').getByRole('button', {name:'Shipment details'}).click();
     const shipmentDetails = page.locator('#detail-dialog');
     await shipmentDetails.getByText('Route & checkpoints',{exact:true}).click();
     await shipmentDetails.locator('.shipment-checkpoints').getByText('Start',{exact:true}).waitFor();
