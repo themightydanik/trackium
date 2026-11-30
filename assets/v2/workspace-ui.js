@@ -1531,7 +1531,6 @@
     }
   });
   function observation(title, result) {
-    const minimized = isLite() && session?.role === 'viewer' && ['event','proof'].includes(type);
     return (
       '<h2 id="dialog-title">' +
       esc(title) +

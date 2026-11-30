@@ -235,6 +235,8 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
         ]
       };
     else if (p === '/v1/simulations') data = { simulations: [] };
+    else if (p === '/v1/proof-publisher/preflight' && source.nativeWorkspace)
+      data = { connected_peers: 2 };
     else if (p === '/v1/proof-publisher')
       data = { enabled: source.publisherEnabled || false, pending_events: [], policy: null, signer_fingerprint: 'test-only' };
     else throw new Error('Unexpected UI API: ' + p);
