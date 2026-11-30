@@ -1,20 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { ApiError, canonicalize, invalid, object, text, timestamp, uuid } from '../telemetry/schema.js';
 import { authorizeOperationalDecision, lockCustomerPrincipal } from './authorization.js';
-import { hash, transaction } from './shared.js';
+import { expectedCargoSequence, hash, transaction } from './shared.js';
 
 const reportKinds = ['arrival','departure','handoff','issue'];
-const decisionKinds = ['review','confirm_receipt'];
+const decisionKinds = ['review','confirm_receipt','invalidate'];
 const reasons = ['checkpoint_activity','handoff','delay','damage','access','discrepancy','correction','other'];
 const eventFields = `id,shipment_id,version,expected_version,request_id,actor_account_id,
   actor_membership_epoch,actor_role,source,kind,outcome,occurred_at,received_at,
-  checkpoint,report_id,reason,note,review_flags`;
+  checkpoint,report_id,reason,note,review_flags,expected_cargo_sequence`;
 const missing = () => new ApiError(404, 'not found');
 const conflict = message => new ApiError(409, message);
 
 export function parseOperationalCommand(input) {
   object(input, ['kind','request_id','expected_version','occurred_at','checkpoint_id','report_id',
-    'reason','note','decision']);
+    'reason','note','decision','expected_cargo_sequence']);
   const { kind, expected_version: version, reason } = input;
   const decision = decisionKinds.includes(kind);
   if (!decision && !reportKinds.includes(kind)) invalid('invalid operational command');
@@ -28,7 +28,14 @@ export function parseOperationalCommand(input) {
       input.decision !== undefined) invalid('invalid review decision');
   const note = input.note === undefined ? null : text(input.note,1000).trim();
   if (['other','correction'].includes(reason) && !note) invalid('reason requires a note');
+  if (kind === 'invalidate' && (reason !== 'correction' || input.expected_cargo_sequence === undefined))
+    invalid('invalidation requires a correction reason and expected Cargo sequence');
+  if (input.expected_cargo_sequence !== undefined && !['invalidate','review'].includes(kind))
+    invalid('unexpected Cargo sequence');
   return {
+    ...(input.expected_cargo_sequence !== undefined && {
+      cargoSequence:expectedCargoSequence(input.expected_cargo_sequence)
+    }),
     kind, version, reason, note, decision: input.decision ?? null,
     requestId: uuid(input.request_id), occurredAt: timestamp(input.occurred_at),
     reportId: decision ? uuid(input.report_id) : null,
@@ -53,21 +60,37 @@ function prerequisites(kind, checkpoint, points, projection, occurredAt) {
   return flags;
 }
 
+export async function operationalHead(db,keys) {
+  const {rows:[head]} = await db.query(
+    `SELECT version,projection FROM cargo_operational_events WHERE tenant_id=$1 AND shipment_id=$2
+     ORDER BY version DESC LIMIT 1`,keys);
+  return head ?? {version:0,projection:{checkpoints:{},pending_reports:0,open_issues:0}};
+}
+
+function invalidateAccepted(projection, points, decisionId, invalidationId) {
+  const steps = points.flatMap((point,i) => ['arrival',i === points.length-1 ? 'handoff' : 'departure']
+    .map(step => ({point,step,record:projection.checkpoints[point.id]?.[step]})));
+  const first = steps.findIndex(({record}) => record?.decision_id === decisionId);
+  if (first < 0) throw conflict('Decision is no longer current');
+  projection.requires_review ??= {};
+  for (const {point,step,record} of steps.slice(first)) {
+    if (!record) continue;
+    projection.requires_review[point.id] ??= {};
+    projection.requires_review[point.id][step] = {...record,invalidation_id:invalidationId};
+    delete projection.checkpoints[point.id][step];
+  }
+  return steps[first].point;
+}
+
 export function createShipmentOperations(pool) {
   const scoped = (identity, shipmentId, work) => transaction(pool,identity.tenant_id,async db => {
     const member = await lockCustomerPrincipal(db,identity);
     const keys = [identity.tenant_id, shipmentId];
     const { rows: [shipment] } = await db.query(
-      'SELECT status,archived_at FROM cargo_shipments WHERE tenant_id=$1 AND id=$2 AND deleted_at IS NULL FOR SHARE',
+      'SELECT status,archived_at,event_sequence FROM cargo_shipments WHERE tenant_id=$1 AND id=$2 AND deleted_at IS NULL FOR SHARE',
       keys);
     if (!shipment) throw missing();
-    // Latest event plus its bounded projection is the operational head.
-    const { rows: [head] } = await db.query(
-      `SELECT version,projection FROM cargo_operational_events WHERE tenant_id=$1 AND shipment_id=$2
-       ORDER BY version DESC LIMIT 1`,keys);
-    return work(db, keys, member, shipment, head ?? {
-      version: 0, projection: { checkpoints: {}, pending_reports: 0, open_issues: 0 }
-    });
+    return work(db, keys, member, shipment, await operationalHead(db,keys));
   });
 
   return {
@@ -81,9 +104,11 @@ export function createShipmentOperations(pool) {
       });
     },
 
-    submit(identity, shipmentId, command) {
+    submit(identity, shipmentId, command, completionPolicy = false) {
       return scoped(identity,shipmentId,async (db,keys,member,shipment,head) => {
         if (decisionKinds.includes(command.kind)) authorizeOperationalDecision(identity);
+        if ((command.kind === 'invalidate' || command.cargoSequence !== undefined) && !completionPolicy)
+          throw missing();
         const digest = hash(canonicalize(command));
         const { rows: [receipt] } = await db.query(
           `SELECT ${eventFields},request_digest,projection FROM cargo_operational_events WHERE tenant_id=$1 AND request_id=$2`,
@@ -96,8 +121,12 @@ export function createShipmentOperations(pool) {
             throw conflict('Operational request ID was already used');
           return { event, version:event.version, outcome:event.outcome, projection, replayed:true };
         }
-        if (shipment.status !== 'active' || shipment.archived_at)
+        const historicalDisposition = completionPolicy && ['delivered','completed','cancelled'].includes(shipment.status) &&
+          command.kind === 'review' && ['reject','resolve'].includes(command.decision) && command.cargoSequence !== undefined;
+        if (!historicalDisposition && (shipment.status !== 'active' || shipment.archived_at))
           throw conflict('Operational commands require an active shipment');
+        if (command.cargoSequence !== undefined && command.cargoSequence !== String(shipment.event_sequence))
+          throw conflict('Cargo sequence changed. Refresh before retrying');
         if (command.version !== head.version) throw conflict('Operational version changed. Refresh before retrying');
 
         const { rows: [{received}] } = await db.query('SELECT clock_timestamp() AS received');
@@ -116,6 +145,15 @@ export function createShipmentOperations(pool) {
           if (received.getTime() - reportedTime > 86400000) flags.push('late_report');
           projection.pending_reports++;
           if (command.kind === 'issue') projection.open_issues++;
+        } else if (command.kind === 'invalidate') {
+          const {rows:[target]} = await db.query(
+            `SELECT checkpoint,occurred_at FROM cargo_operational_events WHERE tenant_id=$1 AND shipment_id=$2
+             AND id=$3 AND outcome='accepted'`,[...keys,command.reportId]);
+          if (!target) throw missing();
+          if (reportedTime < target.occurred_at.getTime()) throw conflict('Correction precedes the decision');
+          invalidateAccepted(projection,points,command.reportId,id);
+          checkpoint = target.checkpoint;
+          outcome = 'invalidated';
         } else {
           const { rows: [report] } = await db.query(
             `SELECT id,kind,checkpoint,occurred_at,actor_account_id FROM cargo_operational_events
@@ -148,6 +186,11 @@ export function createShipmentOperations(pool) {
             if (!live || prerequisites(report.kind,live,points,projection,report.occurred_at.toISOString()).length)
               throw conflict('Operational prerequisites are not satisfied');
             projection.checkpoints[live.id] ??= {};
+            const review = projection.requires_review?.[live.id];
+            if (review) {
+              delete review[report.kind];
+              if (!Object.keys(review).length) delete projection.requires_review[live.id];
+            }
             projection.checkpoints[live.id][report.kind] = {
               report_id:report.id, decision_id:id, occurred_at:report.occurred_at.toISOString()
             };
@@ -159,12 +202,12 @@ export function createShipmentOperations(pool) {
         const { rows: [event] } = await db.query(
           `INSERT INTO cargo_operational_events (id,tenant_id,shipment_id,version,expected_version,request_id,
              request_digest,actor_account_id,actor_membership_epoch,actor_role,source,kind,outcome,
-             occurred_at,received_at,checkpoint,report_id,reason,note,review_flags,projection)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'MANUAL_USER',$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+             occurred_at,received_at,checkpoint,report_id,reason,note,review_flags,projection,expected_cargo_sequence)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'MANUAL_USER',$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
            RETURNING ${eventFields}`,
           [id,...keys,head.version+1,command.version,command.requestId,digest,identity.account_id,
             member.assignment_epoch,identity.role,command.kind,outcome,command.occurredAt,received,
-            checkpoint,command.reportId,command.reason,command.note,flags,projection]);
+            checkpoint,command.reportId,command.reason,command.note,flags,projection,command.cargoSequence ?? null]);
         return { event, version:event.version, outcome, projection, replayed:false };
       });
     }

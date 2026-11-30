@@ -166,7 +166,7 @@ async function boundDevice(client, tenant, id) {
   if (!r.rows[0].enabled) throw new ApiError(409, 'device disabled');
   return r.rows[0];
 }
-export async function transition(client, s, next, key, time = new Date().toISOString()) {
+export async function transition(client, s, next, key, time = new Date().toISOString(), closure) {
   if (!transitions[s.status].includes(next)) throw new ApiError(409, 'invalid shipment transition');
   if (next === 'active') await boundDevice(client, s.tenant_id, s.device_id);
   if (next === 'delivered') {
@@ -176,6 +176,21 @@ export async function transition(client, s, next, key, time = new Date().toISOSt
     );
     if (r.rows[0].count !== '0') throw new ApiError(409, 'checkpoints incomplete');
   }
+  return applyTransition(client,s,next,key,time,closure);
+}
+
+// Used only by the completion command after its policy checks and version locks.
+export async function closeShipment(client,s,closure,time) {
+  if (!['active','delivered'].includes(s.status)) throw new ApiError(409,'shipment cannot be closed');
+  const events = [];
+  const advance = closure.method === 'standard' ? transition : applyTransition;
+  for (const next of s.status === 'active' ? ['delivered','completed'] : ['completed']) {
+    events.push(await advance(client,s,next,'completion:'+closure.request_id+':'+next,time,closure));
+  }
+  return events;
+}
+
+async function applyTransition(client,s,next,key,time,closure) {
   const old = s.status;
   await client.query(
     'UPDATE cargo_shipments SET status=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2',
@@ -187,7 +202,8 @@ export async function transition(client, s, next, key, time = new Date().toISOSt
       "UPDATE cargo_simulations SET state='finished' WHERE tenant_id=$1 AND shipment_id=$2 AND state IN ('running','paused')",
       [s.tenant_id, s.id]
     );
-  await appendEvent(client, s, 'status_changed', { from: old, to: next }, key, time);
+  return appendEvent(client,s,closure ? 'operational_status_changed' : 'status_changed',
+    {from:old,to:next,...(closure && {completion:closure})},key,time);
 }
 const workspaceViews = {
   current:'archived_at IS NULL',
@@ -346,9 +362,14 @@ export function createShipmentService(pool) {
         return s;
       });
     },
-    async change(tenant, id, next) {
+    async change(tenant, id, next, { completionPolicy = false } = {}) {
       return transaction(pool, tenant, async (c) => {
         const s = await shipment(c, tenant, id, true);
+        if (completionPolicy && ['delivered','completed'].includes(next)) {
+          const policy = await c.query(
+            'SELECT 1 FROM cargo_operational_events WHERE tenant_id=$1 AND shipment_id=$2 LIMIT 1',[tenant,id]);
+          if (policy.rowCount) throw new ApiError(409,'Use the shipment completion command for this shipment');
+        }
         await transition(c, s, next, 'transition:' + randomUUID());
         return s;
       });
