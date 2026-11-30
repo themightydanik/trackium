@@ -352,3 +352,14 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
 .fleet-completion ul { padding-inline-start: 1.1rem; }
 #fleet-operation-form .fleet-completion-ack { display: flex; align-items: start; gap: .5rem; }
 #detail-dialog:has(#fleet-operation-form[data-method]) li { overflow-wrap: anywhere; }
+
+.fleet-evidence-list { padding: 0; list-style: none; }
+.evidence-entry { border-block-start: 1px solid var(--border); padding-block: .65rem; overflow-wrap: anywhere; }
+.evidence-entry h4 { margin-block: 0 .25rem; scroll-margin-block: 1rem; }
+.evidence-entry .evidence-provenance { font-weight: 600; font-size: .85rem; }
+.evidence-time, .evidence-details { font-size: .85rem; }
+.evidence-details summary { cursor: pointer; padding-block: .3rem; }
+.evidence-details ul { padding-inline-start: 1.1rem; }
+.evidence-details li { margin-block: .35rem; }
+.event-register .evidence-event-observation { border-inline-start: 3px solid var(--tc-outline-subtle); }
+.event-register .evidence-event-decision { border-inline-start: 3px double currentColor; }

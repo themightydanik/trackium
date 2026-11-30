@@ -73,6 +73,7 @@
   const serverViews = {};
   const planner = TrackiumRoutePlanner.create(server.request, () => render(true));
   const operations = TrackiumShipmentOperations.create(server.request, () => render(true), () => server.refresh());
+  const evidence = TrackiumEvidenceTimeline.create(server.request, () => render(true));
   let lifecycleScope;
   const lifecycle = TrackiumRouteLifecycle.create(server.request, () => render(true),
     (id,force) => server.watchRoadRoute(id,force), document.getElementById('route-confirmation'));
@@ -1109,6 +1110,8 @@
     operations.sync(routeScope, fleet && !planner.draft ? selected : null, session,
       !server.state.connected && ['offline','unavailable','reconnecting'].includes(server.state.phase));
     if (fleet) fleet.operations = operations.view;
+    evidence.sync(routeScope,fleet && !planner.draft ? selected : null,session);
+    if (fleet) fleet.evidence = evidence.view;
     const mapFleet = fleet ? {selected:fleet.shipment,
       initiallyEmpty:!server.state.pages.shipments.cursor && !server.state.pages.shipments.next &&
         server.state.data.shipments.length === 0,
@@ -1475,8 +1478,8 @@
   syncMenu();
   const transitioning = new Set();
   let fleetEntry;
-  function openFleet(entry) {
-    fleetEntry = {entry, session:server.state.session?.id};
+  function openFleet(entry, timeline = false) {
+    fleetEntry = {entry,timeline,session:server.state.session?.id,tenant:server.state.session?.tenant_id};
     location.hash = 'map';
   }
   async function changeShipmentStatus(id,status,confirmed = false) {
@@ -1508,6 +1511,10 @@
   }
   document.addEventListener('click', async function (event) {
     const target = event.target.closest('button, a');
+    if (target?.dataset.evidence && page() === 'map') {
+      evidence.action(target.dataset.evidence,target.dataset.evidenceTarget);
+      return;
+    }
     if (target?.dataset.operation && page() === 'map') {
       const content = operations.action(target.dataset.operation,target.dataset.operationValue);
       if (content) openDialog(content);
@@ -1613,6 +1620,10 @@
       try {
         const id = target.dataset.serverId;
         dialogAnchor = { action: serverAction, record: id };
+        if (lite && serverAction === 'open-evidence' && TrackiumEvidenceTimeline.allowed(server.state.session)) {
+          openFleet(id,true);
+          return;
+        }
         if (lite && ['map-entry','create-on-map'].includes(serverAction)) {
           openFleet(serverAction === 'map-entry' ? id : 'new');
           return;
@@ -2344,17 +2355,20 @@
     $('#main').focus({ preventScroll: true });
     const intent = fleetEntry;
     fleetEntry = null;
-    if (page() === 'map' && intent?.session === server.state.session?.id && intent) {
+    if (page() === 'map' && intent?.session === server.state.session?.id && intent?.tenant === server.state.session?.tenant_id && intent) {
       if (intent.entry === 'new') {
         if (TrackiumRoutePlanner.allowed(server.state.session)) handlePlanner({dataset:{planner:'new'}});
       } else {
         server.fleetSelection(intent.entry);
         server.revealShipment(intent.entry);
         await server.refresh();
-        if (page() === 'map' && server.state.session?.id === intent.session &&
+        if (page() === 'map' && server.state.session?.id === intent.session && server.state.session?.tenant_id === intent.tenant &&
             server.state.data?.shipments.some(row=>row.id === intent.entry)) {
           selectFleetShipment(intent.entry);
-          TrackiumComponents.focusShipment(intent.entry);
+          if (intent.timeline) {
+            evidence.action('open');
+            $('#fleet-evidence-heading')?.focus();
+          } else TrackiumComponents.focusShipment(intent.entry);
         }
       }
     } else if (lite && server.state.session?.customer) void server.refresh();
