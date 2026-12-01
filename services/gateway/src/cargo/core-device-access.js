@@ -98,7 +98,7 @@ async function connectInstallation(pool,keyHash,input,pilotEnabled) {
   });
 }
 
-export function createCoreDeviceAccess(pool, config, telemetry, routing) {
+export function createCoreDeviceAccess(pool, config, telemetry, routing, radioHistory) {
   const audience = new URL(config.publicOrigin).origin;
   return async (req,res,operation) => {
     if (req.method !== 'POST' || !operations.has(operation)) throw new ApiError(404, 'not found');
@@ -149,11 +149,12 @@ export function createCoreDeviceAccess(pool, config, telemetry, routing) {
     const device = rows[0];
     if (!device?.enabled) throw new ApiError(404,'Device authorization unavailable');
     if (operation === 'observations') {
-      const [current, history] = await Promise.all([
+      const [current, history, radio] = await Promise.all([
         telemetry.latest(device.tenant_id,device.device_id,true),
-        telemetry.history(device.tenant_id,device.device_id,{limit:50})
+        telemetry.history(device.tenant_id,device.device_id,{limit:50}),
+        radioHistory?.(device.tenant_id,device.device_id,50)
       ]);
-      return reply(res,200,{location:current.location,history:history.events.map(event => ({
+      return reply(res,200,{location:current.location,...(radio && {radio_positions:radio.positions}),history:history.events.map(event => ({
         id:event.id,occurred_at:event.occurred_at,received_at:event.received_at,payload:event.payload
       }))});
     }

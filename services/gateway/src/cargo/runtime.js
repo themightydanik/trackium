@@ -8,6 +8,8 @@ import { createProofService, startProofWorker } from '../proofs/service.js';
 import { createGateway } from '../gateway.js';
 import { initialize, persistPacket } from '../journal.js';
 import { createAovxObservations } from '../aovx/observations.js';
+import { createUnwiredProvider } from '../aovx/unwired-provider.js';
+import { createRadioResolution, radioPositionHistory } from '../aovx/radio-resolution.js';
 import { createAovxIngestion } from '../aovx/ingestion.js';
 import { migrate } from '../telemetry/migrate.js';
 import { createTelemetryService } from '../telemetry/service.js';
@@ -27,7 +29,7 @@ import { diagnosePortConflict } from '../port-diagnostics.js';
 export function createRuntime(
   pool,
   config,
-  { worker = true, logger = console, proofDependencies, accountMailFetch } = {}
+  { worker = true, logger = console, proofDependencies, accountMailFetch, radioProvider } = {}
 ) {
   publicOrigin(config.publicOrigin);
   const routing = createRouting(config.routing, pool, logger);
@@ -40,7 +42,16 @@ export function createRuntime(
   let stopMail = async () => {};
   const proofs = createProofService(pool, config.proofs, proofDependencies);
   const aovxObservations = createAovxObservations(pool);
-  const aovxIngestion = createAovxIngestion(pool, { logger, onEvent: shipments.onTelemetry });
+  const radioEnabled = config.aovxRadioResolutionEnabled === true;
+  const provider = radioProvider ?? (config.aovxUnwiredToken && createUnwiredProvider(config.aovxUnwiredToken));
+  if (radioEnabled && (!worker || !provider || !/^[a-z0-9_-]{1,32}$/.test(provider.id ?? '') ||
+      typeof provider.resolve !== 'function'))
+    throw new Error('AOVX radio resolution requires an approved provider adapter and background worker');
+  const radio = radioEnabled ? createRadioResolution(pool, provider, config.aovxRadioDevice, logger) : null;
+  const radioHistory = radio && ((tenant, device, limit) => device === config.aovxRadioDevice
+    ? radioPositionHistory(pool, tenant, device, limit) : null);
+  const aovxIngestion = createAovxIngestion(pool, { logger, onEvent: shipments.onTelemetry,
+    radioDevice: radioEnabled ? config.aovxRadioDevice : undefined });
   const integritas = config.integritasMode === 'test' ? createIntegritas(pool) : null;
   let stopIntegritas = async () => {};
   const notifications = config.localNotificationsEnabled ? createNotifications(pool) : null;
@@ -57,6 +68,7 @@ export function createRuntime(
           pairing.authenticate(req, !['GET', 'HEAD'].includes(req.method));
   const telemetryApi = createTelemetryApi(telemetry, {
     fixturesEnabled: config.fixturesEnabled,
+    radioHistory,
     authenticate,
     logger
   });
@@ -89,6 +101,7 @@ export function createRuntime(
         await proofs.initialize();
         await checkpoint('database_and_proof_initialization_complete');
         if (worker) aovxIngestion.start();
+        radio?.start();
         if (worker && config.customerMail?.provider === 'resend') stopMail = startCustomerMail(mail, logger);
         if (worker && config.proofs?.mode !== 'disabled')
           stopProofWorker = startProofWorker(proofs, logger);
@@ -113,14 +126,15 @@ export function createRuntime(
       checkReady: () => pool.query('SELECT 1'),
       checkRoutingReady: routing?.checkReady,
       async close() {
-        await Promise.all([stopWorker(), stopProofWorker(), stopNotifications(), stopIntegritas(), stopMail(), aovxIngestion.stop()]);
+        await Promise.all([stopWorker(), stopProofWorker(), stopNotifications(), stopIntegritas(), stopMail(), aovxIngestion.stop(), radio?.stop()]);
         await pool.end();
       }
     },
     requestHandler: createCargoApi({
       pool,
       accounts,
-      coreDevices: config.coreDeviceAccessEnabled ? createCoreDeviceAccess(pool,config,telemetry,routing) : null,
+      coreDevices: config.coreDeviceAccessEnabled ? createCoreDeviceAccess(pool,config,telemetry,routing,
+        radioHistory) : null,
       aovxConfigQuery,
       aovxGnssEnable,
       telemetry,
