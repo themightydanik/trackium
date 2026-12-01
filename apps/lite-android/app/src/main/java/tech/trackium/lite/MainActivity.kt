@@ -247,6 +247,8 @@ class MainActivity : Activity() {
             return
         }
         view.evaluateJavascript("""(() => {
+            const routeCancel = document.querySelector('#route-confirmation[open] button[value=cancel]')
+            if (routeCancel) { routeCancel.click(); return true }
             const dialog = document.querySelector('#detail-dialog[open]')
             if (dialog) { dialog.close(); return true }
             const drawer = document.querySelector('#sidebar.open #nav-close')
