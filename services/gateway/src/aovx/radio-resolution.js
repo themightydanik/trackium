@@ -17,7 +17,7 @@ export function wifiRequest(list) {
     addresses.add(mac.match(/../g).join(':'));
   }
   return addresses.size >= minWifi
-    ? { wifi: [...addresses].sort().slice(0,16), allowIpFallback:false }
+    ? { wifi: [...addresses].sort().slice(0,15), allowIpFallback:false }
     : null;
 }
 
@@ -28,8 +28,8 @@ export function validateResolution(result) {
       !Number.isFinite(latitude) || Math.abs(latitude)>90 ||
       !Number.isFinite(longitude) || Math.abs(longitude)>180 ||
       (latitude===0 && longitude===0) ||
-      (accuracy != null && (!Number.isFinite(accuracy) || accuracy<=0))) return null;
-  return {latitude,longitude,accuracy_m:accuracy ?? null,source,trust:'unverified'};
+      !Number.isFinite(accuracy) || accuracy<=0) return null;
+  return {latitude,longitude,accuracy_m:accuracy,source,trust:'unverified'};
 }
 
 const active = `JOIN telemetry_aovx_device_bindings b ON b.id=r.binding_id AND b.state='active'
@@ -37,7 +37,7 @@ const active = `JOIN telemetry_aovx_device_bindings b ON b.id=r.binding_id AND b
   JOIN telemetry_devices d ON d.id=b.device_id AND d.tenant_id=b.tenant_id
     AND d.enabled AND d.mode='real' AND d.identity_kind='physical'`;
 
-export function createRadioResolution(pool, provider, device, logger = console) {
+export function createRadioResolution(pool, provider, logger = console) {
   let timer, running;
   async function poll() {
     // One reservation per observation, even after a lost response or process restart.
@@ -54,10 +54,10 @@ export function createRadioResolution(pool, provider, device, logger = console) 
       const {rows:[row]} = await db.query(`SELECT r.packet_id,p.raw_payload
         FROM telemetry_aovx_radio_resolution r ${active}
         JOIN gateway_packets p ON p.id=r.packet_id AND p.aovx_processing_state='processed'
-        WHERE b.device_id=$1 AND r.status='pending' AND r.measured_at >= now()-interval '5 minutes'
+        WHERE r.status='pending' AND r.measured_at >= now()-interval '5 minutes'
           AND NOT EXISTS (SELECT 1 FROM telemetry_aovx_radio_resolution recent
             WHERE recent.binding_id=r.binding_id AND recent.attempted_at >= now()-interval '1 minute')
-        ORDER BY r.packet_id DESC LIMIT 1 FOR UPDATE OF r,b,d SKIP LOCKED`,[device]);
+        ORDER BY r.packet_id DESC LIMIT 1 FOR UPDATE OF r,b,d SKIP LOCKED`);
       if (!row) return null;
       await db.query(`UPDATE telemetry_aovx_radio_resolution SET status='attempted',
         attempted_at=clock_timestamp(),provider=$2 WHERE packet_id=$1`,[row.packet_id,provider.id]);
