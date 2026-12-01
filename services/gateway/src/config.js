@@ -107,13 +107,11 @@ export function readConfig(env = process.env) {
   if (aovxServerAckEnabled && (tcpProtocol !== 'aovx' || env.ENABLE_TCP_RECEIVER === 'false'))
     throw new Error('AOVX_SERVER_ACK_ENABLED requires an AOVX TCP receiver');
   const aovxRadioResolutionEnabled = env.AOVX_RADIO_RESOLUTION_ENABLED === 'true';
-  const aovxRadioDevice = aovxRadioResolutionEnabled ? env.AOVX_RADIO_DEVICE_ID : undefined;
   const unwiredToken = aovxRadioResolutionEnabled ? env.AOVX_UNWIRED_LABS_TOKEN : undefined;
   if (aovxRadioResolutionEnabled &&
-      (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(aovxRadioDevice ?? '') ||
-       env.AOVX_RADIO_PROVIDER !== 'unwired-labs' || typeof unwiredToken !== 'string' ||
+      (env.AOVX_RADIO_PROVIDER !== 'unwired-labs' || typeof unwiredToken !== 'string' ||
        !/^[A-Za-z0-9._~-]{8,256}$/.test(unwiredToken)))
-    throw new Error('AOVX radio resolution requires a device UUID, Unwired Labs provider and token');
+    throw new Error('AOVX radio resolution requires Unwired Labs provider and token');
   const aovxObservationsToken = env.AOVX_OBSERVATIONS_TOKEN || undefined;
   if (aovxObservationsToken !== undefined && (typeof aovxObservationsToken !== 'string' || aovxObservationsToken.length < 32 || aovxObservationsToken.length > 512 || !/^[A-Za-z0-9._~-]+$/.test(aovxObservationsToken))) throw new Error('AOVX_OBSERVATIONS_TOKEN must be 32..512 URL-safe characters');
   const tcpEnabled = env.ENABLE_TCP_RECEIVER !== 'false';
@@ -143,7 +141,6 @@ export function readConfig(env = process.env) {
     aovxServerAckEnabled,
     aovxObservationsToken,
     aovxRadioResolutionEnabled,
-    aovxRadioDevice,
     aovxUnwiredToken: unwiredToken,
     proofs: proofConfig(env),
     nativeEnabled: env.ENABLE_NATIVE_CLIENTS === 'true',
