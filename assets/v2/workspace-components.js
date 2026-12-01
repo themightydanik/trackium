@@ -316,8 +316,7 @@
     return eligible && valid(position.gps) ? position : null;
   }
   function radioPosition(device) {
-    if (device.suppressUnverifiedMap || device.registry.identity_kind !== 'physical' ||
-        device.registry.enabled === false || device.status?.enabled === false) return null;
+    if (device.registry.identity_kind !== 'physical' || device.registry.enabled === false || device.status?.enabled === false) return null;
     return (device.location?.radio_positions || []).find(row => row.status === 'resolved' &&
       row.fresh === true && row.position?.source === 'wifi' && valid(row.position) &&
       Date.parse(row.measured_at) >= Date.now() - 300000) ?? null;
