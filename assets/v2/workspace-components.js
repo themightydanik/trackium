@@ -315,6 +315,12 @@
       : position?.trust === 'synthetic';
     return eligible && valid(position.gps) ? position : null;
   }
+  function radioPosition(device) {
+    if (device.registry.identity_kind !== 'physical' || device.registry.enabled === false || device.status?.enabled === false) return null;
+    return (device.location?.radio_positions || []).find(row => row.status === 'resolved' &&
+      row.fresh === true && row.position?.source === 'wifi' && valid(row.position) &&
+      Date.parse(row.measured_at) >= Date.now() - 300000) ?? null;
+  }
   function physicalBreadcrumbs(device) {
     if (device?.suppressUnverifiedMap || device?.registry.identity_kind !== 'physical' || device.registry.enabled === false ||
         device.status?.enabled === false) return [];
@@ -607,6 +613,23 @@
       }
     }
     if (fleet?.layers.observed !== false) for (const d of data.devices) {
+      const radio = radioPosition(d);
+      if (radio) {
+        const p = [radio.position.latitude, radio.position.longitude];
+        const showLabel = fleet?.layers.radioLabels !== false;
+        bounds.push(p);
+        place('radio:' + d.registry.id, JSON.stringify([radio,d.registry.label,showLabel]), () => {
+          const layer = L.circleMarker(p,{
+            pane:fleet ? 'fleetPositions' : 'overlayPane', radius:8, weight:2,
+            color:'#6d28d9', dashArray:'4 3', fillOpacity:.2
+          }).bindPopup('<strong>' + esc(d.registry.label) + '</strong><p>Approximate Wi-Fi position · unverified</p>' +
+            '<p>Provider: ' + esc(radio.provider) + '<br>Device measurement: ' + esc(date(radio.measured_at)) +
+            '<br>Gateway receipt: ' + esc(date(radio.received_at)) + '<br>Estimated accuracy: ' +
+            esc(radio.position.accuracy_m == null ? 'Unknown' : radio.position.accuracy_m + ' m') + '</p>');
+          if (showLabel) layer.bindTooltip('Wi-Fi · approximate',{permanent:true,direction:'right'});
+          return layer;
+        });
+      }
       const obs = reportedPosition(d);
       if (!obs) continue;
       const p = [obs.gps.latitude, obs.gps.longitude];
@@ -700,6 +723,7 @@
     },
     focusMap,
     reportedPosition,
+    radioPosition,
     physicalBreadcrumbs,
     distanceFromRoad,
     roadGeometry,

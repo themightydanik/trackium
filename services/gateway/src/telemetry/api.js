@@ -75,7 +75,7 @@ export function query(url, allowed) {
 }
 export function createTelemetryApi(
   service,
-  { fixturesEnabled = false, logger = console, authenticate } = {}
+  { fixturesEnabled = false, logger = console, authenticate, radioHistory } = {}
 ) {
   return async (req, res) => {
     // A client can disconnect while database authentication is still pending.
@@ -125,7 +125,7 @@ export function createTelemetryApi(
         reply(res, 200, await service.revokeAovxDevice(tenant, aovxBinding[1]));
         return;
       }
-      const match = /^\/v1\/devices\/([^/]+)(?:\/(events|location|status|diagnostics|lab-history))?$/.exec(url.pathname);
+      const match = /^\/v1\/devices\/([^/]+)(?:\/(events|location|status|diagnostics|lab-history|radio-positions))?$/.exec(url.pathname);
       if (match) {
         const [, id, action] = match;
         if (req.method === 'PATCH' && !action) {
@@ -136,6 +136,13 @@ export function createTelemetryApi(
         }
         if (req.method === 'GET') {
           requireScope('read');
+          if (action === 'radio-positions') {
+            if (!radioHistory) throw new ApiError(404, 'not found');
+            const { limit } = query(url, ['limit']);
+            await service.getDevice(tenant, id);
+            reply(res, 200, await radioHistory(tenant, id, Math.min(limit, 50)) ?? {device_id:id,positions:[]});
+            return;
+          }
           if (action === 'lab-history') {
             const range = query(url, ['from', 'to', 'limit']);
             if (!range.from || !range.to ||
@@ -146,7 +153,9 @@ export function createTelemetryApi(
           }
           const q = query(url, action === 'events' ? ['limit', 'cursor', 'from', 'to'] : []);
           if (action === 'diagnostics') {
-            reply(res, 200, await service.diagnostics(tenant, id));
+            const diagnostics = await service.diagnostics(tenant, id);
+            const radio = await radioHistory?.(tenant, id, 20);
+            reply(res, 200, radio ? {...diagnostics,radio_positions:radio.positions} : diagnostics);
             return;
           }
           const result =
@@ -157,7 +166,8 @@ export function createTelemetryApi(
                 : action === 'status'
                   ? await service.latest(tenant, id, false, identity.pilot === true)
                   : await service.getDevice(tenant, id);
-          reply(res, 200, result);
+          const radio = action === 'location' && await radioHistory?.(tenant, id, 10, true);
+          reply(res, 200, radio ? {...result,radio_positions:radio.positions} : result);
           return;
         }
       }

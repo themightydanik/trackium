@@ -405,6 +405,7 @@
           const e = d.history?.events?.[0],
             p = e?.payload || {};
           const position = C.reportedPosition(d);
+          const radio = C.radioPosition(d);
           return (
             '<tr data-view-key="device:' + esc(d.registry.id) + '"><td data-label="Device"><span class="ops-glyph">' + glyph('devices') + '</span><strong>' +
             esc(d.registry.label) +
@@ -423,9 +424,10 @@
             provenanceBadge(p.trust) +
             '<small class="cell-note">' +
             (d.registry.identity_kind === 'physical' && !e ? 'Awaiting a decoded observation' : observationTime(e)) +
+            (radio ? '<br>Approximate Wi-Fi position · unverified' : '') +
             (d.registry.identity_kind === 'physical' ? (position
               ? '<br>Last known fix · unverified · ' + esc(position.occurred_at)
-              : d.registry.serial && d.registry.enabled !== false ? '<br>Waiting for GPS' : '<br>Current position unavailable') : '') +
+              : radio ? '' : d.registry.serial && d.registry.enabled !== false ? '<br>Waiting for GPS' : '<br>Current position unavailable') : '') +
             '</small></td><td data-label="Details">' +
             action('Device details', 'view-device', d.registry.id) +
             '</td></tr>'
@@ -768,7 +770,9 @@
         : 'Choose a point on the map or press Enter to use the map center.') + '</p>' : '') +
       map(data,true,true,routeState) +
       '<div class="fleet-map-toolbar"><fieldset><legend class="sr-only">Map layers</legend>' +
-      [['planned','Planned'],['calculated','Road route'],['observed','Device observations']].map(([key,label]) =>
+      [['planned','Planned'],['calculated','Road route'],['observed','Device observations'],
+        ...(data.devices.some(d => Array.isArray(d.location?.radio_positions))
+          ? [['radioLabels','Show positioning labels']] : [])].map(([key,label]) =>
         '<label><input type="checkbox" data-fleet-layer="' + key + '" ' + (layers[key] !== false ? 'checked' : '') + '>' +
         '<span>' + label + '</span></label>').join('') + '</fieldset>' +
           '</div>' +
@@ -1172,6 +1176,11 @@
       body
     );
   }
+  function labelRadioPosition(row) {
+    return row.position ? 'Approximate Wi-Fi position · unverified' : ({
+      pending:'Awaiting resolution',attempted:'Resolution in progress',unresolved:'Position unavailable'
+    }[row.status] || 'Position unavailable');
+  }
   function deviceDiagnostics(d) {
     const observation = d.observation;
     const position = d.position;
@@ -1209,7 +1218,16 @@
         ['Observation eligibility', reasons[position.reason]],
         ['Last-known position age', position.last_known ? (position.last_known.stale ? 'Older than 15 minutes' : 'Within 15 minutes') : null],
         ['Last known fix (UTC)', position.conflict ? 'Unavailable: conflicting fixes' : position.last_known_at]
-      ]) + '<details class="ops-disclosure"><summary>Packet & parser details</summary>' + fields([
+      ]) + (Array.isArray(d.radio_positions) ? '<details class="ops-disclosure"><summary>Wi-Fi positioning history</summary>' +
+        (d.radio_positions.length ? '<ol class="ux-timeline">' + d.radio_positions.map(row => '<li>' + fields([
+          ['Status', labelRadioPosition(row)],
+          ['Device measurement (UTC)', row.measured_at], ['Gateway receipt (UTC)', row.received_at],
+          ['Provider', row.provider], ['Resolution time (UTC)', row.resolved_at],
+          ['Latitude', row.position?.latitude], ['Longitude', row.position?.longitude],
+          ['Estimated accuracy', row.position ? (row.position.accuracy_m == null ? 'Unknown' : row.position.accuracy_m + ' m') : null],
+          ['Reason', row.failure], ['Packet reference', row.packet_id]
+        ]) + '</li>').join('') + '</ol>' : '<p>No Wi-Fi resolution records.</p>') + '</details>' : '') +
+        '<details class="ops-disclosure"><summary>Packet & parser details</summary>' + fields([
         ['Last received packet reference', packet?.packet_ref],
         ['Last received message type', Number.isInteger(packet?.message_id)
           ? '0x' + packet.message_id.toString(16).padStart(4,'0') : null],

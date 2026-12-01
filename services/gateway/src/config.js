@@ -33,7 +33,7 @@ export function readConfig(env = process.env) {
   ) {
     throw new Error('ENABLE_FIXTURE_ADAPTER must be true or false');
   }
-  for (const name of ['ENABLE_WEB_WORKSPACE', 'ENABLE_SERVER_SIMULATOR', 'ENABLE_NATIVE_CLIENTS', 'AOVX_SERVER_ACK_ENABLED', 'ENABLE_TCP_RECEIVER', 'ENABLE_LOCAL_NOTIFICATIONS', 'DEVICE_ACTIVATION_ENABLED', 'CORE_DEVICE_ACCESS_ENABLED'])
+  for (const name of ['ENABLE_WEB_WORKSPACE', 'ENABLE_SERVER_SIMULATOR', 'ENABLE_NATIVE_CLIENTS', 'AOVX_SERVER_ACK_ENABLED', 'ENABLE_TCP_RECEIVER', 'ENABLE_LOCAL_NOTIFICATIONS', 'DEVICE_ACTIVATION_ENABLED', 'CORE_DEVICE_ACCESS_ENABLED', 'AOVX_RADIO_RESOLUTION_ENABLED'])
     if (env[name] !== undefined && !['true', 'false'].includes(env[name]))
       throw new Error(name + ' must be true or false');
   const coreAndroidFingerprint = env.CORE_ANDROID_CERT_SHA256?.toUpperCase();
@@ -106,6 +106,12 @@ export function readConfig(env = process.env) {
   const aovxServerAckEnabled = env.AOVX_SERVER_ACK_ENABLED === 'true';
   if (aovxServerAckEnabled && (tcpProtocol !== 'aovx' || env.ENABLE_TCP_RECEIVER === 'false'))
     throw new Error('AOVX_SERVER_ACK_ENABLED requires an AOVX TCP receiver');
+  const aovxRadioResolutionEnabled = env.AOVX_RADIO_RESOLUTION_ENABLED === 'true';
+  const unwiredToken = aovxRadioResolutionEnabled ? env.AOVX_UNWIRED_LABS_TOKEN : undefined;
+  if (aovxRadioResolutionEnabled &&
+      (env.AOVX_RADIO_PROVIDER !== 'unwired-labs' || typeof unwiredToken !== 'string' ||
+       !/^[A-Za-z0-9._~-]{8,256}$/.test(unwiredToken)))
+    throw new Error('AOVX radio resolution requires Unwired Labs provider and token');
   const aovxObservationsToken = env.AOVX_OBSERVATIONS_TOKEN || undefined;
   if (aovxObservationsToken !== undefined && (typeof aovxObservationsToken !== 'string' || aovxObservationsToken.length < 32 || aovxObservationsToken.length > 512 || !/^[A-Za-z0-9._~-]+$/.test(aovxObservationsToken))) throw new Error('AOVX_OBSERVATIONS_TOKEN must be 32..512 URL-safe characters');
   const tcpEnabled = env.ENABLE_TCP_RECEIVER !== 'false';
@@ -134,6 +140,8 @@ export function readConfig(env = process.env) {
     tcpProtocol,
     aovxServerAckEnabled,
     aovxObservationsToken,
+    aovxRadioResolutionEnabled,
+    aovxUnwiredToken: unwiredToken,
     proofs: proofConfig(env),
     nativeEnabled: env.ENABLE_NATIVE_CLIENTS === 'true',
     webEnabled: env.ENABLE_WEB_WORKSPACE === 'true',

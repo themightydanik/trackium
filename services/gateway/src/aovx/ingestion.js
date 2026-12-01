@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { decodeAovxFrame } from './frame.js';
 import { parseAovxMessage } from './messages.js';
 import { adaptAovxTelemetry, AOVX_TELEMETRY_PARSER_VERSION } from './telemetry-adapter.js';
+import { wifiRequest } from './radio-resolution.js';
 import { tenantLock, transaction } from '../cargo/shared.js';
 
 const bindingChanged = Symbol('AOVX binding changed during ingestion');
@@ -23,7 +24,7 @@ async function lockEligibleBinding(client, deviceIdBcd, receivedAt) {
 
   // Enrollment can change while we wait. Never switch tenants under this lock.
   const { rows: [binding] } = await client.query(
-    `SELECT b.tenant_id,b.device_id,t.effective_at
+    `SELECT b.id,b.tenant_id,b.device_id,t.effective_at
      FROM telemetry_aovx_device_bindings b LEFT JOIN telemetry_aovx_transfers t ON t.destination_binding_id=b.id
      WHERE b.id=$1 AND b.tenant_id=$2 AND b.device_id=$3 AND b.state='active' FOR UPDATE OF b`,
     [candidate.id, candidate.tenant_id, candidate.device_id]
@@ -32,7 +33,7 @@ async function lockEligibleBinding(client, deviceIdBcd, receivedAt) {
   return device?.enabled && device.mode === 'real' && device.identity_kind === 'physical' ? binding : null;
 }
 
-export function createAovxIngestion(pool, { logger = console, pollMs = 5000, batchSize = 50, onEvent } = {}) {
+export function createAovxIngestion(pool, { logger = console, pollMs = 5000, batchSize = 50, onEvent, radioResolutionEnabled = false } = {}) {
   let timer = null;
   let running = false;
   let stopped = false;
@@ -156,6 +157,14 @@ export function createAovxIngestion(pool, { logger = console, pollMs = 5000, bat
         `UPDATE gateway_packets SET aovx_processing_state='processed',aovx_processing_error=NULL WHERE id=$1`,
         [packet.id]
       );
+      const measurement = Date.parse(normalized.event.device_measured_at);
+      const lag = packet.received_at.getTime() - measurement;
+      if (radioResolutionEnabled && !existing.rowCount && !normalized.event.extra.buffered &&
+          lag >= 0 && lag <= 300_000 && wifiRequest(parsed.data.observedExtensions.wifiList)) {
+        await client.query(`INSERT INTO telemetry_aovx_radio_resolution(packet_id,binding_id,measured_at,received_at)
+          SELECT $1,$2,$3,$4 WHERE $3::timestamptz >= now()-interval '5 minutes'
+          ON CONFLICT (packet_id) DO NOTHING`,[packet.id,binding.id,normalized.event.device_measured_at,packet.received_at]);
+      }
       return { processed: true, duplicate: existing.rowCount > 0, eventId };
     });
   }
