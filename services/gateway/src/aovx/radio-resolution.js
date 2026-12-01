@@ -102,13 +102,13 @@ export function createRadioResolution(pool, provider, device, logger = console) 
   };
 }
 
-export async function radioPositionHistory(db, tenant, device, limit, currentOnly = false) {
+export async function radioPositionHistory(db, tenant, device, limit, currentFirst = false) {
   const {rows} = await db.query(`SELECT r.packet_id::text,r.measured_at,r.received_at,r.finished_at AS resolved_at,
       r.provider,r.status,r.failure,r.position,
       (r.status='resolved' AND r.measured_at >= now()-interval '5 minutes') AS fresh
     FROM telemetry_aovx_radio_resolution r ${active}
     WHERE b.tenant_id=$1 AND b.device_id=$2
-      AND (NOT $4::boolean OR (r.status='resolved' AND r.measured_at >= now()-interval '5 minutes'))
-    ORDER BY r.packet_id DESC LIMIT $3`,[tenant,device,limit,currentOnly]);
+    ORDER BY ($4::boolean AND r.status='resolved' AND r.measured_at >= now()-interval '5 minutes') DESC,
+      r.packet_id DESC LIMIT $3`,[tenant,device,limit,currentFirst]);
   return {device_id:device, positions:rows};
 }

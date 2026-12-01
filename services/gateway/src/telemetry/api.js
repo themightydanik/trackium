@@ -166,7 +166,7 @@ export function createTelemetryApi(
                 : action === 'status'
                   ? await service.latest(tenant, id, false, identity.pilot === true)
                   : await service.getDevice(tenant, id);
-          const radio = action === 'location' && await radioHistory?.(tenant, id, 1, true);
+          const radio = action === 'location' && await radioHistory?.(tenant, id, 10, true);
           reply(res, 200, radio ? {...result,radio_positions:radio.positions} : result);
           return;
         }
