@@ -14,10 +14,14 @@ test('F4 request excludes duplicate, reserved, multicast, local and malformed ad
 
 test('resolver rejects absent, invalid or fallback positions and stays off by default', () => {
   assert.equal(validateResolution(null),null);
+  assert.equal(validateResolution({source:'wifi',ipFallback:false,latitude:48,longitude:30}),null);
+  assert.equal(validateResolution({source:'wifi',ipFallback:false,latitude:48,longitude:30,accuracy:0}),null);
+  assert.deepEqual(validateResolution({source:'wifi',ipFallback:false,latitude:48,longitude:30,accuracy:100}),
+    {latitude:48,longitude:30,accuracy_m:100,source:'wifi',trust:'unverified'});
   assert.equal(validateResolution({source:'wifi',ipFallback:false,latitude:91,longitude:181}),null);
   assert.equal(validateResolution({source:'wifi',ipFallback:true}),null);
   assert.equal(readConfig({DATABASE_URL:'postgres://localhost/test'}).aovxRadioResolutionEnabled,false);
-  assert.throws(() => readConfig({DATABASE_URL:'postgres://localhost/test',AOVX_RADIO_RESOLUTION_ENABLED:'true'}),/requires a device UUID/);
+  assert.throws(() => readConfig({DATABASE_URL:'postgres://localhost/test',AOVX_RADIO_RESOLUTION_ENABLED:'true'}),/requires Unwired Labs provider and token/);
 });
 
 test('Unwired request is radio-only and fails closed for fallback, error and overlarge data', async () => {
