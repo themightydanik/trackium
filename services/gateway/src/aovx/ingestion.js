@@ -33,7 +33,7 @@ async function lockEligibleBinding(client, deviceIdBcd, receivedAt) {
   return device?.enabled && device.mode === 'real' && device.identity_kind === 'physical' ? binding : null;
 }
 
-export function createAovxIngestion(pool, { logger = console, pollMs = 5000, batchSize = 50, onEvent, radioDevice } = {}) {
+export function createAovxIngestion(pool, { logger = console, pollMs = 5000, batchSize = 50, onEvent, radioResolutionEnabled = false } = {}) {
   let timer = null;
   let running = false;
   let stopped = false;
@@ -159,7 +159,7 @@ export function createAovxIngestion(pool, { logger = console, pollMs = 5000, bat
       );
       const measurement = Date.parse(normalized.event.device_measured_at);
       const lag = packet.received_at.getTime() - measurement;
-      if (radioDevice === binding.device_id && !existing.rowCount && !normalized.event.extra.buffered &&
+      if (radioResolutionEnabled && !existing.rowCount && !normalized.event.extra.buffered &&
           lag >= 0 && lag <= 300_000 && wifiRequest(parsed.data.observedExtensions.wifiList)) {
         await client.query(`INSERT INTO telemetry_aovx_radio_resolution(packet_id,binding_id,measured_at,received_at)
           SELECT $1,$2,$3,$4 WHERE $3::timestamptz >= now()-interval '5 minutes'
