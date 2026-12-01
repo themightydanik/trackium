@@ -31,27 +31,30 @@ test('only fresh bound F4 packets queue, with tenant isolation, no retry and no 
   const telemetry = createTelemetryService(db);
   const device = await telemetry.register(owner.tenant_id,{label:'Synthetic packet fixture',mode:'real'});
   const identifier = '555555555555';
+  const secondIdentifier = '666666666666';
+  const secondDevice = await telemetry.register(foreign.tenant_id,{label:'Second physical tracker',mode:'real'});
+  await telemetry.bindAovxDevice(foreign.tenant_id,foreign.id,{device_id:secondDevice.id,device_id_bcd:secondIdentifier});
   await telemetry.bindAovxDevice(owner.tenant_id,owner.id,{device_id:device.id,device_id_bcd:identifier});
   const requests = [];
   const radioProvider = {id:'test', async resolve(request) {requests.push(request); return null;}};
   runtime = createRuntime(db,{
     ...readConfig({DATABASE_URL:url}), host:'127.0.0.1',httpPort:0,tcpPort:0,
-    aovxRadioResolutionEnabled:true,aovxRadioDevice:device.id
+    aovxRadioResolutionEnabled:true
   },{radioProvider,logger:{info(){},error(){}}});
   await runtime.gateway.start();
   const request = (key,path) => fetch('http://127.0.0.1:' + runtime.gateway.api.address().port +
     '/v1/devices/'+device.id+path,{headers:{authorization:'Bearer '+key.token}});
-  const frame = (sequence,buffered=false) => {
+  const frame = (sequence,buffered=false,identifierForFrame=identifier) => {
     const body = Buffer.alloc(40);
     if (buffered) body.writeUInt32BE(0x80000000,4);
     const digits = new Date().toISOString().slice(2,19).replace(/\D/g,'');
     Buffer.from(digits,'hex').copy(body,22);
-    return encodeAovxFrame({messageId:512,deviceIdBcd:Buffer.from(identifier,'hex'),
+    return encodeAovxFrame({messageId:512,deviceIdBcd:Buffer.from(identifierForFrame,'hex'),
       sequenceNumber:sequence,body:Buffer.concat([body,Buffer.from('f40e0011223344550010223344556600','hex')])});
   };
-  async function process(payload) {
+  async function process(payload,identifierForFrame=identifier) {
     const row = await persistPacket({payload,remoteAddress:'127.0.0.1',
-      aovx:{messageId:512,deviceIdBcd:identifier}},db);
+      aovx:{messageId:512,deviceIdBcd:identifierForFrame}},db);
     return runtime.aovxIngestion.processPacket(row.id);
   }
   const fresh = frame(1);
@@ -74,6 +77,14 @@ test('only fresh bound F4 packets queue, with tenant isolation, no retry and no 
   await process(frame(3));
   await delay(2200);
   assert.equal(requests.length,1,'device cooldown prevents an immediate second paid lookup');
+  await process(frame(4,false,secondIdentifier),secondIdentifier);
+  for (let i=0;i<40 && requests.length<2;i++) await delay(100);
+  assert.equal(requests.length,2,'another active physical tracker is eligible without a device allowlist');
+  const secondResponse = await fetch('http://127.0.0.1:' + runtime.gateway.api.address().port +
+    '/v1/devices/' + secondDevice.id + '/radio-positions',
+    {headers:{authorization:'Bearer '+foreign.token}});
+  assert.equal(secondResponse.status,200);
+  assert.equal((await secondResponse.json()).positions.length,1);
   assert.equal((await (await request(owner,'/location')).json()).location,null);
   await telemetry.revokeAovxDevice(owner.tenant_id,identifier);
   assert.deepEqual((await (await request(owner,'/radio-positions')).json()).positions,[]);
