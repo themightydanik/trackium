@@ -1,27 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { createGateway } from '../src/gateway.js';
 import { readConfig } from '../src/config.js';
 import { encodeAovxFrame, decodeAovxFrame } from '../src/aovx/frame.js';
 
 const deviceIdBcd = Buffer.from('944063243931', 'hex');
 const quiet = { info() {}, warn() {}, error() {} };
-const tick = () => new Promise(resolve => setImmediate(resolve));
 
 async function fixture(t) {
+  const packets = new EventEmitter();
   const gateway = createGateway({
     logger: quiet,
     config: {
       ...readConfig({ DATABASE_URL: 'postgres://unused', TCP_PROTOCOL: 'aovx' }),
       host: '127.0.0.1', tcpPort: 0, httpPort: 0
     },
-    journal: { async initialize() {}, async persistPacket() {}, async checkReady() {}, async close() {} }
+    journal: { async initialize() {}, async persistPacket() { packets.emit('received'); }, async checkReady() {}, async close() {} }
   });
   await gateway.start();
   t.after(() => gateway.shutdown());
-  return gateway;
+  return {gateway, async receive(socket, frame) {
+    const received = once(packets, 'received', {signal:AbortSignal.timeout(3000)});
+    socket.write(frame);
+    await received;
+  }};
 }
 
 async function connect(gateway, t) {
@@ -40,11 +44,10 @@ function telemetryFrame(id = deviceIdBcd) {
 }
 
 test('sends 0x8104 only to the unique active session and resolves matching 0x0104', async t => {
-  const gateway = await fixture(t);
+  const {gateway,receive} = await fixture(t);
   const socket = await connect(gateway, t);
   const incoming = new Promise(resolve => socket.once('data', resolve));
-  socket.write(telemetryFrame());
-  await new Promise(resolve => setTimeout(resolve, 25));
+  await receive(socket,telemetryFrame());
 
   const resultPromise = gateway.queryAovxConfiguration('944063243931');
   const wireCommand = await incoming;
@@ -57,10 +60,9 @@ test('sends 0x8104 only to the unique active session and resolves matching 0x010
   acknowledgementBody.writeUInt16BE(command.sequenceNumber, 0);
   acknowledgementBody.writeUInt16BE(0x8104, 2);
   acknowledgementBody[4] = 0;
-  socket.write(encodeAovxFrame({
+  await receive(socket,encodeAovxFrame({
     messageId: 0x0001, deviceIdBcd, sequenceNumber: 12, body: acknowledgementBody
   }));
-  await tick();
 
   const responseBody = Buffer.alloc(9);
   responseBody.writeUInt16BE(command.sequenceNumber, 0);
@@ -83,12 +85,11 @@ test('sends 0x8104 only to the unique active session and resolves matching 0x010
 });
 
 test('does not route a command when a device has ambiguous active sessions', async t => {
-  const gateway = await fixture(t);
+  const {gateway,receive} = await fixture(t);
   const first = await connect(gateway, t);
   const second = await connect(gateway, t);
-  first.write(telemetryFrame());
-  second.write(telemetryFrame());
-  await new Promise(resolve => setTimeout(resolve, 25));
+  await receive(first,telemetryFrame());
+  await receive(second,telemetryFrame());
   assert.throws(
     () => gateway.queryAovxConfiguration('944063243931'),
     /multiple active TCP sessions/
@@ -96,18 +97,16 @@ test('does not route a command when a device has ambiguous active sessions', asy
 });
 
 test('does not route a command to a device without an active session', async t => {
-  const gateway = await fixture(t);
+  const {gateway} = await fixture(t);
   assert.throws(() => gateway.queryAovxConfiguration('944063243931'), /no active TCP session/);
 });
 
 test('removes a session from its previous device identity before rerouting', async t => {
-  const gateway = await fixture(t);
+  const {gateway,receive} = await fixture(t);
   const socket = await connect(gateway, t);
   const otherDevice = Buffer.from('123456789012', 'hex');
-  socket.write(telemetryFrame());
-  await new Promise(resolve => setTimeout(resolve, 25));
-  socket.write(telemetryFrame(otherDevice));
-  await new Promise(resolve => setTimeout(resolve, 25));
+  await receive(socket,telemetryFrame());
+  await receive(socket,telemetryFrame(otherDevice));
 
   assert.throws(
     () => gateway.queryAovxConfiguration('944063243931'),

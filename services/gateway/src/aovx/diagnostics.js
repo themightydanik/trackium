@@ -52,16 +52,28 @@ export async function readAovxDiagnostics(pool, device) {
              CASE
                WHEN o.last_checksum_status='xor-mismatch' THEN 'checksum'
                WHEN o.last_parse_status='error' THEN 'message_decode'
+               WHEN p.aovx_processing_error='outside transfer custody window' THEN 'custody_ineligible'
                WHEN p.aovx_processing_state='rejected' THEN 'ingestion'
              END AS failure_stage
       FROM active_binding b JOIN gateway_aovx_device_observations o USING (device_id_bcd)
       LEFT JOIN LATERAL (
-        SELECT id, aovx_processing_state FROM gateway_packets p
+        SELECT id, aovx_processing_state, aovx_processing_error FROM gateway_packets p
         WHERE p.received_at=o.last_seen_at AND p.aovx_device_id_bcd=b.device_id_bcd
           AND p.aovx_message_id IS NOT DISTINCT FROM o.last_message_id
         ORDER BY p.id DESC LIMIT 1
       ) p ON true
       WHERE o.last_seen_at >= b.created_at
+    ),
+    last_accepted_f0 AS (
+      SELECT p.id::text AS packet_ref, p.received_at,
+        p.aovx_parsed_payload#>'{observedExtensions,baseStationInformation,recordCount}' AS cell_count
+      FROM active_binding b
+      JOIN telemetry_aovx_packet_events l ON l.tenant_id=$1 AND l.device_id=$2
+      JOIN gateway_packets p ON p.id=l.packet_id AND p.aovx_device_id_bcd=b.device_id_bcd
+        AND p.received_at >= b.created_at
+      WHERE p.aovx_message_id=512 AND p.aovx_processing_state='processed'
+        AND p.aovx_parsed_payload#>'{observedExtensions,baseStationInformation,matchesObservedEnvelope}'='true'::jsonb
+      ORDER BY p.received_at DESC,p.id DESC LIMIT 1
     ),
     last_observation AS (
       SELECT id,received_at,parser_version,payload
@@ -72,6 +84,7 @@ export async function readAovxDiagnostics(pool, device) {
     )
     SELECT EXISTS(SELECT 1 FROM active_binding) AS bound, statement_timestamp() AS checked_at,
       (SELECT row_to_json(last_packet) FROM last_packet) AS packet,
+      (SELECT row_to_json(last_accepted_f0) FROM last_accepted_f0) AS last_accepted_f0,
       (SELECT json_build_object(
         'id', o.id, 'received_at', o.received_at, 'parser_version', o.parser_version,
         'measured_at', o.payload->>'device_measured_at', 'fixed', o.payload->'extra'->'gnss_fix',
@@ -100,6 +113,13 @@ export async function readAovxDiagnostics(pool, device) {
     packet: packet && { ...packet, received_at: new Date(packet.received_at).toISOString() },
     packet_recency: packet && row.checked_at - Date.parse(packet.received_at) <= RECENT_PACKET_MS
       ? 'recent' : 'no_recent_data',
+    last_accepted_f0: row.last_accepted_f0 && {
+      packet_ref: row.last_accepted_f0.packet_ref,
+      received_at: new Date(row.last_accepted_f0.received_at).toISOString(),
+      cell_count: Number.isInteger(row.last_accepted_f0.cell_count) &&
+        row.last_accepted_f0.cell_count >= 1 && row.last_accepted_f0.cell_count <= 19
+        ? row.last_accepted_f0.cell_count : null
+    },
     observation: event && {
       event_id: event.id,
       received_at: new Date(event.received_at).toISOString(),

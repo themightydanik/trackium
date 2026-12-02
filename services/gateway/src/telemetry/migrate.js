@@ -25,7 +25,8 @@ export async function migrate(pool) {
     '023_shipment_operations.sql',
     '024_shipment_completion.sql',
     '025_shipment_timeline_indexes.sql',
-    '026_aovx_radio_resolution.sql'
+    '026_aovx_radio_resolution.sql',
+    '027_aovx_cell_freshness.sql'
   ];
   const client = await pool.connect();
   try {

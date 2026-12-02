@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {wifiRequest, cellRequest, radioRequest, validateResolution} from '../src/aovx/radio-resolution.js';
+import {wifiRequest, cellRequest, cellSignature, radioRequest, validateResolution} from '../src/aovx/radio-resolution.js';
 import {createUnwiredProvider} from '../src/aovx/unwired-provider.js';
 import {readConfig} from '../src/config.js';
 
@@ -84,4 +84,20 @@ test('Cell-only configuration and adapter require a non-fallback LTE result with
     assert.deepEqual(position,body===valid
       ? {latitude:48,longitude:30,accuracy_m:900,source:'cell',trust:'unverified'} : null);
   }
+});
+
+test('provider no-match and access denials are distinct and never retain raw messages', async () => {
+  const request = cellRequest(f0(record),profile);
+  for (const [response,failure] of [
+    [Response.json({status:'error',message:'No matches found'}),'provider_no_matches'],
+    [Response.json({status:'error',message:'WiFi access not enabled'}),'provider_access_denied'],
+    [new Response('private error',{status:403}),'provider_access_denied']
+  ]) {
+    const result = await createUnwiredProvider('unit-test',async()=>response)
+      .resolve(request,{signal:AbortSignal.timeout(100)});
+    assert.deepEqual(result,{failure});
+    assert.equal(validateResolution(result),null);
+  }
+  assert.equal(cellSignature([{cid:20,lac:3},{cid:30,lac:4}]),
+    cellSignature([{cid:30,lac:4},{cid:20,lac:3}]));
 });

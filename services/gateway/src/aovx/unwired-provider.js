@@ -49,9 +49,15 @@ export function createUnwiredProvider(token, fetchImpl = fetch) {
       });
       if (!response.ok) {
         await response.body?.cancel();
-        throw new Error('provider HTTP failure');
+        return {failure: [401,403].includes(response.status) ? 'provider_access_denied'
+          : response.status === 429 ? 'provider_rate_limited' : 'provider_unavailable'};
       }
       const result = await boundedJson(response);
+      if (result?.status === 'error' && typeof result.message === 'string') {
+        const message = result.message.trim();
+        if (/^no matches found[.!]?$/i.test(message)) return {failure:'provider_no_matches'};
+        if (/^wifi access not enabled[.!]?$/i.test(message)) return {failure:'provider_access_denied'};
+      }
       if (result?.status !== 'ok' || Object.hasOwn(result,'fallback') || result.aged) return null;
       return {latitude:result.lat,longitude:result.lon,accuracy:result.accuracy,source,ipFallback:false};
     }

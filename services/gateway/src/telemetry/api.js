@@ -154,8 +154,12 @@ export function createTelemetryApi(
           const q = query(url, action === 'events' ? ['limit', 'cursor', 'from', 'to'] : []);
           if (action === 'diagnostics') {
             const diagnostics = await service.diagnostics(tenant, id);
-            const radio = await radioHistory?.(tenant, id, 20);
-            reply(res, 200, radio ? {...diagnostics,radio_positions:radio.positions} : diagnostics);
+            const [radio,lastCell] = await Promise.all([
+              radioHistory?.(tenant, id, 20),
+              radioHistory?.(tenant, id, 1, false, true)
+            ]);
+            reply(res, 200, radio ? {...diagnostics,radio_positions:radio.positions,
+              last_cell_position:lastCell?.positions[0] ?? null} : diagnostics);
             return;
           }
           const result =
