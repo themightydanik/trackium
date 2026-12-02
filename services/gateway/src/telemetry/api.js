@@ -171,7 +171,10 @@ export function createTelemetryApi(
                   ? await service.latest(tenant, id, false, identity.pilot === true)
                   : await service.getDevice(tenant, id);
           const radio = action === 'location' && await radioHistory?.(tenant, id, 10, true);
-          reply(res, 200, radio ? {...result,radio_positions:radio.positions} : result);
+          const lastCell = radio && identity.kind === 'native'
+            ? await radioHistory(tenant, id, 1, false, true) : undefined;
+          reply(res, 200, radio ? {...result,radio_positions:radio.positions,
+            ...(lastCell && {last_cell_position:lastCell.positions[0] ?? null})} : result);
           return;
         }
       }

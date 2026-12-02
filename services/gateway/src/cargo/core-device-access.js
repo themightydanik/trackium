@@ -149,12 +149,13 @@ export function createCoreDeviceAccess(pool, config, telemetry, routing, radioHi
     const device = rows[0];
     if (!device?.enabled) throw new ApiError(404,'Device authorization unavailable');
     if (operation === 'observations') {
-      const [current, history, radio] = await Promise.all([
+      const [current, history, radio, lastCell] = await Promise.all([
         telemetry.latest(device.tenant_id,device.device_id,true),
         telemetry.history(device.tenant_id,device.device_id,{limit:50}),
-        radioHistory?.(device.tenant_id,device.device_id,50)
+        radioHistory?.(device.tenant_id,device.device_id,50),
+        radioHistory?.(device.tenant_id,device.device_id,1,false,true)
       ]);
-      return reply(res,200,{location:current.location,...(radio && {radio_positions:radio.positions}),history:history.events.map(event => ({
+      return reply(res,200,{location:current.location,...(radio && {radio_positions:radio.positions,last_cell_position:lastCell?.positions[0] ?? null}),history:history.events.map(event => ({
         id:event.id,occurred_at:event.occurred_at,received_at:event.received_at,payload:event.payload
       }))});
     }
