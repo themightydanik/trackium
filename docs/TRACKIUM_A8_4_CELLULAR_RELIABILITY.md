@@ -32,3 +32,31 @@ Keep the existing A8.3 approved variables and token. Only on a verified first-bi
 5. Let a successful estimate age past five minutes. Confirm it remains on the same authorized Fleet Map as Last known, with accuracy radius. Toggle labels and check the popup still distinguishes source and uncertainty. Revoke on a controlled test binding or validate equivalent isolation with approved fixtures, and confirm data is hidden. Verify no shipment checkpoints, lifecycle events or proof publication were driven by either result.
 
 No production changes, physical-device validation or provider calls were performed for this PR.
+
+## CTO review follow-up for the existing transferred tracker
+
+**Production acceptance remains blocked while this tracker's reports have unusable time.** The untimed path intentionally excludes the transferred binding. Its malformed, future or historical reports still encounter the existing custody guard before the resolver queue. The evidence does not support an exception for this unit.
+
+| Mechanism | What the repository establishes | Consequence |
+|---|---|---|
+| `0x8104` read-only parameter query | Gateway requires a unique writable TCP session associated by checksum-valid `0x0200`. A pending query is keyed by device identifier and server sequence, matched on the original session, and discarded on timeout, identity change or disconnect. A `0x0001` ACK is insufficient. The matching `0x0104` returns parameter values. The current operator response exposes GNSS Enable information. | It reads configuration. It cannot request a new F0 scan, return the RTC source or verify the freshness of a later report. |
+| `0x8103` configuration write | The implemented GNSS Enable command checks the matching `0x0001` outcome and separately queries the stored setting. | The ACK concerns a configuration operation. It does not date an F0 scan. No write is authorized for this review. |
+| `0x0200` report and `0x8001` ACK | The workbook describes the report's own sequence and buffering status, with no documented echoed scan challenge or separate F0 measurement time. Gateway ACK correlates to the device report after the journal write and can precede custody processing. | A reconnect, new sequence, cleared buffer bit or ACK does not distinguish a newly measured scan from a resend or cached scan. The BCD and checksum support routing and integrity checks under the existing unverified trust model. |
+| Independent network time | The workbook lists NTP address `0xF004`, port `0xF005` and timezone `0xF006`. The NTP entries are marked GA. No repository evidence confirms these parameters on the installed GL110-GL firmware, NITZ support, clock priority versus GNSS, or whether an ordinary report uses corrected UTC at F0 scan time. | This is the shortest candidate path. A correct RTC after reconnect or clock synchronization alone cannot validate queued radio observations. |
+
+Sources: [workbook command and parameter tables](AOVX_GAL_Series_Platform_Protocol_V3.0_exact_dump.md) · [config query contract](AOVX_READ_ONLY_CONFIG_QUERY.md) · [Gateway command lifecycle](../services/gateway/src/gateway.js) · [custody contract](AOVX_CUSTODY_TRANSFER.md)
+
+### Smallest manufacturer confirmation
+
+Ask AOVX for the exact deployed GL110-GL firmware and supported, documented settings to populate the `0x0200` UTC timestamp **at F0 scan time** from cellular network time (NITZ or NTP) with GNSS unavailable. Ask whether the firmware prevents invalid GNSS from overwriting that clock and whether it preserves the original timestamp and buffered status on retransmission. Request the relevant settings, expected wire encoding and one redacted trace of a fresh scan followed by a backlog replay.
+
+If independent clock operation is unsupported, ask for the exact command and response wire format for a forced **new** F0 measurement with GNSS off. It would need a one-use request correlation carried in the measurement response, a documented guarantee that the scan starts after that request and is not sourced from cached or buffered data, and verified replay behavior across reconnect, reset and sequence wrap. The implementation would also need to bind that pending challenge and response to the active post-cutover custody binding, revalidate it at response time and preserve unverified device trust. The existing config-ACK sequence does not supply these guarantees. No such scan path was implemented.
+
+### Acceptance on the same transferred tracker
+
+1. Keep the current tenant, binding and recorded cutover. Obtain the manufacturer's time-source confirmation and explicit operator approval for any device configuration. If supported, apply only the approved independent-clock configuration, with GNSS time excluded as documented. Otherwise stop at the protocol blocker.
+2. With GNSS unavailable, capture a fresh ordinary `0x0200` containing valid F0 and non-buffered status. Verify the original reported UTC against an independent clock, that it is at or after the existing transfer cutover and no later than Gateway receipt, and that receipt lag is at most five minutes. Retain the packet reference in private evidence. A genuinely old report must stay excluded even after the clock is corrected.
+3. Confirm the accepted radio job belongs to the existing destination binding. Under separate live-lookup approval, wait for a new cell set if the provider returns no match. Compare a successful estimate and its radius with the known test area and inspect the Cell/LBS marker.
+4. Confirm the estimate stays visible as Last known after aging and after later unresolved reports. Confirm it remains unverified, and verify earlier tenant access, Cargo transitions, checkpoint completion and proof boundaries through authorized evidence.
+
+The existing Fleet Map `/location` API sorts fresh estimates and resolved historical cellular estimates above unresolved rows before its ten-row limit. The PostgreSQL regression sends thirteen newer unresolved reports and verifies the older authorized estimate is still returned first. The transfer regression also proves that future F0 stays out of the queue even with untimed mode enabled, and that a timely post-transfer F0 report can queue with the GNSS fix off. Both checks use disposable fixtures and do not contact the provider.

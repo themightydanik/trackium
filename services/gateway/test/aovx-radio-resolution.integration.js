@@ -115,14 +115,22 @@ for (const method of ['wifi','cell']) test(`fresh bound ${method} packets share 
     assert.equal(history[0].time_basis,'historical_observation');
     assert.equal(history[0].fresh,false);
     assert.ok(history.some(row=>row.failure==='duplicate_cell_set'));
+    // More unresolved rows than the Fleet Map location response can hold.
+    for (let i=30;i<43;i++) await process(frame(i,false,identifier,new Date(Date.now()-360_000)));
+    const bounded = (await (await request(owner,'/location')).json()).radio_positions;
+    assert.equal(bounded.length,10);
+    assert.equal(bounded[0].packet_id,history[0].packet_id);
+    assert.equal(bounded[0].fresh,false);
+    assert.equal(bounded[0].position.source,'cell');
+    assert.ok(bounded.slice(1).every(row=>row.status==='unresolved'));
     assert.equal(requests.length,2);
   }
-  for (let i=5;i<13;i++) await process(frame(i));
+  for (let i=5;i<(method === 'cell' ? 14 : 13);i++) await process(frame(i));
   await db.query(`UPDATE telemetry_aovx_radio_resolution
     SET attempted_at=now()-interval '1 day' WHERE binding_id IN
       (SELECT id FROM telemetry_aovx_device_bindings WHERE device_id=$1)`,[secondDevice.id]);
   await db.query(`UPDATE telemetry_aovx_radio_resolution SET attempted_at=now(),status='unresolved'
-    WHERE binding_id IN (SELECT id FROM telemetry_aovx_device_bindings WHERE device_id=$1)`,[device.id]);
+    WHERE (status='pending' OR attempted_at IS NOT NULL) AND binding_id IN (SELECT id FROM telemetry_aovx_device_bindings WHERE device_id=$1)`,[device.id]);
   await process(frame(25,false,secondIdentifier),secondIdentifier);
   await delay(2200);
   assert.equal(requests.length,2,'stored reservations enforce the shared daily budget across trackers');

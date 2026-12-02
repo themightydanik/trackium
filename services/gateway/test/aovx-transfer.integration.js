@@ -18,6 +18,7 @@ import { administerPilot } from '../src/cargo/pilot-admin.js';
 import { administerAovxTransfer } from '../src/aovx/transfer.js';
 import { provisionTenant } from '../src/telemetry/service.js';
 import { decodeAovxFrame, encodeAovxFrame } from '../src/aovx/frame.js';
+import { createAovxIngestion } from '../src/aovx/ingestion.js';
 import { persistPacket } from '../src/journal.js';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -65,17 +66,20 @@ test('approved transfer is atomic under concurrent arrivals and rollback preserv
     source_binding: binding.id, destination_tenant: pilot, destination_label: 'Pilot tracker' };
   const operate = (command, input = plan) => administerAovxTransfer(db, command, input);
   const processStored = packet => runtime.aovxIngestion.processPacket(packet.id);
-  function frame(sequence, offset = -2000, status = 2) {
+  const radioIngestion = createAovxIngestion(db,{radioResolutionEnabled:true,radioMethod:'cell',
+    radioLteProfile:'gl110-ua-kyivstar',allowUntimedCell:true});
+  function frame(sequence, offset = -2000, status = 2, includeCells = false) {
     const body = Buffer.alloc(40);
     body.writeUInt32BE(status, 4);
     body.writeUInt32BE(51110000, 8);
     body.writeUInt32BE(17040000, 12);
     Buffer.from(new Date(Date.now() + offset).toISOString().slice(2,19).replace(/\D/g, ''), 'hex').copy(body, 22);
     return encodeAovxFrame({ messageId: 0x0200, deviceIdBcd: Buffer.from(identifier, 'hex'),
-      sequenceNumber: sequence, body });
+      sequenceNumber: sequence,
+      body:includeCells ? Buffer.concat([body,Buffer.from('f00d00ff0003012345670000100000','hex')]) : body });
   }
-  async function packet(sequence, offset, status) {
-    const payload = frame(sequence, offset, status);
+  async function packet(sequence, offset, status, includeCells) {
+    const payload = frame(sequence, offset, status, includeCells);
     return { ...await persistPacket({ payload, aovx: { messageId: 0x0200, deviceIdBcd: identifier } }, db), payload };
   }
   const first = await packet(1);
@@ -182,7 +186,9 @@ test('approved transfer is atomic under concurrent arrivals and rollback preserv
   const replay = () => persistPacket({ payload: first.payload, aovx: { messageId: 0x0200, deviceIdBcd: identifier } }, db);
   assert.equal((await processStored(await replay())).reason, 'outside-custody-window');
   assert.equal((await processStored(await packet(4, 0, 0x80000002))).reason, 'outside-custody-window');
-  assert.equal((await processStored(await packet(5, 60000))).reason, 'outside-custody-window');
+  const futureCells = await packet(5,60000,0,true);
+  assert.equal((await radioIngestion.processPacket(futureCells.id)).reason,'outside-custody-window');
+  assert.equal((await db.query('SELECT 1 FROM telemetry_aovx_radio_resolution WHERE packet_id=$1',[futureCells.id])).rowCount,0);
   const location = await runtime.telemetry.latest(pilot, dest, true);
   assert.equal(location.location.trust, 'unverified');
   await assert.rejects(runtime.telemetry.latest(internal.tenant_id, dest, true), { status: 404 });
@@ -279,7 +285,16 @@ test('approved transfer is atomic under concurrent arrivals and rollback preserv
   assert.deepEqual(await snapshot(internal.tenant_id,tracker.id), originalHistory);
   await assert.rejects(db.query('DELETE FROM telemetry_aovx_transfers'), /immutable/);
   await delay(1200);
-  assert.equal((await processStored(await packet(6,0))).processed, true);
+  // After transfer, accurate report time and F0 are sufficient even with GNSS fix off.
+  const timelyCells = await packet(6,0,0,true);
+  assert.equal((await radioIngestion.processPacket(timelyCells.id)).processed,true);
+  const {rows:[radioJob]} = await db.query(`SELECT r.binding_id,r.measured_at,e.tenant_id,t.payload
+    FROM telemetry_aovx_radio_resolution r JOIN telemetry_aovx_packet_events e USING(packet_id)
+    JOIN telemetry_events t ON t.id=e.event_id WHERE r.packet_id=$1`,[timelyCells.id]);
+  assert.equal(radioJob.binding_id,reversed.destination_binding_id);
+  assert.equal(radioJob.tenant_id,internal.tenant_id);
+  assert.ok(radioJob.measured_at);
+  assert.equal(radioJob.payload.gps,null);
   assert.equal((await snapshot(internal.tenant_id,tracker.id)).length, 2);
   assert.equal((await snapshot(pilot,dest)).length, 1);
 });
