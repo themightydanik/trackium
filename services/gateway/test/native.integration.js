@@ -1,3 +1,4 @@
+import {cellEstimate, cellTestProvider, seedNativeCell} from './helpers/native-cell-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
@@ -23,11 +24,12 @@ test(
         PUBLIC_ORIGIN: 'https://gateway.test'
       }),
       host: '127.0.0.1',
+      aovxRadioResolutionEnabled: true,
       tcpPort: 0,
       httpPort: 0
     };
     const rt = createRuntime(db, config, {
-      worker: false,
+      radioProvider: cellTestProvider,
       logger: { error() {}, warn() {} }
     });
     await rt.gateway.start();
@@ -127,6 +129,23 @@ test(
       401
     );
     assert.equal((await req('/v1/devices', signed('/v1/devices'))).status, 200); // delegated telemetry route authenticates exactly once
+    const physical = await rt.telemetry.register(a.tenant_id,{label:'Native Cell fixture',mode:'real'});
+    const foreignTracker = await rt.telemetry.register(b.tenant_id,{label:'Foreign tracker',mode:'real'});
+    const identifier = '199999999995';
+    await rt.telemetry.bindAovxDevice(a.tenant_id,owner.id,{device_id:physical.id,device_id_bcd:identifier});
+    const old = await seedNativeCell(db,rt.aovxIngestion,a.tenant_id,physical.id,identifier);
+    const locationPath = '/v1/devices/' + physical.id + '/location';
+    const ownPosition = await req(locationPath,signed(locationPath));
+    assert.equal(ownPosition.status,200);
+    assert.equal(ownPosition.data.location,null);
+    assert.equal(ownPosition.data.last_cell_position.packet_id,old);
+    assert.deepEqual(ownPosition.data.last_cell_position.position,cellEstimate);
+    assert.equal(ownPosition.data.last_cell_position.fresh,false);
+    assert.equal((await req(locationPath,{token:session.token})).status,401);
+    assert.ok(!Object.hasOwn((await req(locationPath,{token:owner.token})).data,'last_cell_position'));
+    const foreignPath = '/v1/devices/' + foreignTracker.id + '/location';
+    assert.equal((await req(foreignPath,signed(foreignPath))).status,404);
+
     assert.equal(
       (await req('/v1/shipments', signed('/v1/shipments', 'POST', { name: 'forbidden' }))).status,
       403
@@ -177,6 +196,7 @@ test(
     changed.body = { changed: true };
     assert.equal((await req(path, changed)).status, 401);
     assert.equal((await req(path, signed(path, 'DELETE', {}))).status, 200);
+    assert.equal((await req(locationPath,signed(locationPath))).status,401);
     assert.equal((await req(path, signed(path))).status, 401);
     c = await challenge();
     await approve(c.id);

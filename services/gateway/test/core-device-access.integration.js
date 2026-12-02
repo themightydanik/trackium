@@ -1,3 +1,4 @@
+import {cellEstimate, cellTestProvider, seedNativeCell} from './helpers/native-cell-fixture.js';
 import { encodeAovxFrame } from '../src/aovx/frame.js';
 import { persistPacket } from '../src/journal.js';
 import { hash } from '../src/cargo/shared.js';
@@ -19,8 +20,8 @@ test('Core-only card claim and device reads require the private installation key
   const fingerprint = Array(32).fill('AA').join(':');
   const config = readConfig({DATABASE_URL:url,ENABLE_TCP_RECEIVER:'false',ENABLE_WEB_WORKSPACE:'true',
     CORE_DEVICE_ACCESS_ENABLED:'true',CORE_ANDROID_CERT_SHA256:fingerprint});
-  const {gateway,aovxIngestion} = createRuntime(pool,{...config,host:'127.0.0.1',httpPort:0},
-    {worker:false,logger:{info(){},error(){}}});
+  const {gateway,aovxIngestion} = createRuntime(pool,{...config,host:'127.0.0.1',httpPort:0,aovxRadioResolutionEnabled:true},
+    {radioProvider:cellTestProvider,logger:{info(){},error(){}}});
   t.after(async () => {
     await gateway.shutdown();
     await admin.query('DROP SCHEMA ' + schema + ' CASCADE');
@@ -66,7 +67,7 @@ test('Core-only card claim and device reads require the private installation key
   assert.deepEqual((await post('devices',signed('devices',{},notOwner))).devices,[]);
   const target = {installation_id:claimed.id};
   assert.equal((await post('observations',signed('observations',target,notOwner))).status,404);
-  assert.deepEqual(await post('observations',signed('observations',target,keys)),{status:200,location:null,history:[]});
+  assert.deepEqual(await post('observations',signed('observations',target,keys)),{status:200,location:null,history:[],radio_positions:[],last_cell_position:null});
   // A protocol fixture enters through the same raw-journal decoder as hardware.
   const body = Buffer.alloc(40);
   body.writeUInt32BE(2,4);
@@ -81,6 +82,21 @@ test('Core-only card claim and device reads require the private installation key
   assert.equal(observation.location.gps.latitude,49.84);
   assert.equal(observation.location.trust,'unverified');
   assert.equal(observation.history.length,1);
+  const {rows:[binding]} = await pool.query(
+    'SELECT tenant_id,device_id FROM telemetry_aovx_device_bindings WHERE device_id_bcd=$1 AND state=\'active\'', [idBcd]);
+  const old = await seedNativeCell(pool,aovxIngestion,binding.tenant_id,binding.device_id,idBcd);
+  const signedRead = signed('observations',target,keys);
+  const cell = await post('observations',signedRead);
+  assert.equal(cell.radio_positions.length,50);
+  assert.ok(cell.radio_positions.every(row=>row.status==='unresolved'));
+  assert.equal(cell.last_cell_position.packet_id,old);
+  assert.deepEqual(cell.last_cell_position.position,cellEstimate);
+  assert.equal(cell.last_cell_position.measured_at,null);
+  assert.equal(cell.last_cell_position.freshness,'unknown');
+  assert.equal(cell.last_cell_position.fresh,false);
+  assert.equal(cell.location.gps.latitude,49.84);
+  assert.equal((await post('observations',signedRead)).status,401);
+  assert.equal((await post('observations',signed('observations',{installation_id:randomUUID()},keys))).status,404);
   assert.equal((await post('observations',signed('observations',target,notOwner))).status,404);
 
   assert.equal((await post('calculate',signed('calculate',{...target,calculation:{}},keys))).code,'ROUTING_UNAVAILABLE');
