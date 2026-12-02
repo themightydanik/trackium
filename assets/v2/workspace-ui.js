@@ -424,7 +424,7 @@
             provenanceBadge(p.trust) +
             '<small class="cell-note">' +
             (d.registry.identity_kind === 'physical' && !e ? 'Awaiting a decoded observation' : observationTime(e)) +
-            (radio ? '<br>Approximate ' + C.radioLabel(radio.position.source) + ' position · unverified' : '') +
+            (radio ? '<br>' + radio.displayState + ' ' + C.radioLabel(radio.position.source) + ' position · unverified' : '') +
             (d.registry.identity_kind === 'physical' ? (position
               ? '<br>Last known fix · unverified · ' + esc(position.occurred_at)
               : radio ? '' : d.registry.serial && d.registry.enabled !== false ? '<br>Waiting for GPS' : '<br>Current position unavailable') : '') +
@@ -1191,7 +1191,7 @@
       not_applicable: 'Packet is outside telemetry ingestion'
     };
     const packetResult = { checksum: 'Checksum mismatch', message_decode: 'Message decode failed',
-      ingestion: 'Telemetry ingestion rejected the packet' };
+      ingestion: 'Telemetry ingestion rejected the packet', custody_ineligible: 'Outside the authorized custody window' };
     const reasons = {
       device_disabled: 'Device disabled', unbound_device: 'Unbound device',
       no_decoded_observation: 'No decoded observation', legacy_parser: 'Earlier parser version',
@@ -1225,6 +1225,7 @@
           ['Provider', row.provider], ['Resolution time (UTC)', row.resolved_at],
           ['Latitude', row.position?.latitude], ['Longitude', row.position?.longitude],
           ['Estimated accuracy', row.position ? (row.position.accuracy_m == null ? 'Unknown' : row.position.accuracy_m + ' m') : null],
+          ['Timing', {ambiguous_freshness:'Measurement time unknown',historical_observation:'Historical measurement'}[row.time_basis]],
           ['Reason', row.failure], ['Packet reference', row.packet_id]
         ]) + '</li>').join('') + '</ol>' : '<p>No radio resolution records.</p>') + '</details>' : '') +
         '<details class="ops-disclosure"><summary>Packet & parser details</summary>' + fields([

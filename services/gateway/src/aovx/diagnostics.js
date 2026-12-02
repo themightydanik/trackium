@@ -52,11 +52,12 @@ export async function readAovxDiagnostics(pool, device) {
              CASE
                WHEN o.last_checksum_status='xor-mismatch' THEN 'checksum'
                WHEN o.last_parse_status='error' THEN 'message_decode'
+               WHEN p.aovx_processing_error='outside transfer custody window' THEN 'custody_ineligible'
                WHEN p.aovx_processing_state='rejected' THEN 'ingestion'
              END AS failure_stage
       FROM active_binding b JOIN gateway_aovx_device_observations o USING (device_id_bcd)
       LEFT JOIN LATERAL (
-        SELECT id, aovx_processing_state FROM gateway_packets p
+        SELECT id, aovx_processing_state, aovx_processing_error FROM gateway_packets p
         WHERE p.received_at=o.last_seen_at AND p.aovx_device_id_bcd=b.device_id_bcd
           AND p.aovx_message_id IS NOT DISTINCT FROM o.last_message_id
         ORDER BY p.id DESC LIMIT 1

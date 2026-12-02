@@ -318,10 +318,12 @@
   const radioLabel = source => source === 'cell' ? 'Cell/LBS' : source === 'wifi' ? 'Wi-Fi' : 'Radio';
   function radioPosition(device) {
     if (device.registry.identity_kind !== 'physical' || device.registry.enabled === false || device.status?.enabled === false) return null;
-    return (device.location?.radio_positions || []).find(row => row.status === 'resolved' &&
-      row.fresh === true && ['wifi','cell'].includes(row.position?.source) && row.position.trust === 'unverified' &&
-      Number.isFinite(row.position.accuracy_m) && row.position.accuracy_m > 0 && valid(row.position) &&
-      Date.parse(row.measured_at) >= Date.now() - 300000) ?? null;
+    const positions = (device.location?.radio_positions || []).filter(row => row.status === 'resolved' &&
+      ['wifi','cell'].includes(row.position?.source) && row.position.trust === 'unverified' &&
+      Number.isFinite(row.position.accuracy_m) && row.position.accuracy_m > 0 && valid(row.position));
+    const fresh = positions.find(row => row.fresh === true && Date.parse(row.measured_at) >= Date.now() - 300000);
+    const lastCell = positions.find(row => row.position.source === 'cell');
+    return fresh ? {...fresh, displayState:'Approximate'} : lastCell ? {...lastCell, displayState:'Last known'} : null;
   }
   function physicalBreadcrumbs(device) {
     if (device?.suppressUnverifiedMap || device?.registry.identity_kind !== 'physical' || device.registry.enabled === false ||
@@ -619,8 +621,10 @@
       if (radio) {
         const p = [radio.position.latitude, radio.position.longitude];
         const showLabel = fleet?.layers.radioLabels !== false;
+        const reportAge = Date.now() - Date.parse(d.status?.last_event_at);
+        const noRecentReport = Number.isFinite(reportAge) && reportAge > 300000;
         bounds.push(p);
-        place('radio:' + d.registry.id, JSON.stringify([radio,d.registry.label,showLabel]), () => {
+        place('radio:' + d.registry.id, JSON.stringify([radio,d.registry.label,showLabel,noRecentReport]), () => {
           const sourceLabel = radioLabel(radio.position.source);
           const color = radio.position.source === 'cell' ? '#0369a1' : '#6d28d9';
           const pane = fleet ? 'fleetPositions' : 'overlayPane';
@@ -629,11 +633,14 @@
           const layer = L.circleMarker(p,{
             pane, radius:8, weight:2,
             color, dashArray:'4 3', fillOpacity:.2
-          }).bindPopup('<strong>' + esc(d.registry.label) + '</strong><p>Approximate ' + sourceLabel + ' position · unverified</p>' +
+          }).bindPopup('<strong>' + esc(d.registry.label) + '</strong><p>' + radio.displayState + ' ' + sourceLabel + ' position · unverified</p>' +
             '<p>Provider: ' + esc(radio.provider) + '<br>Device measurement: ' + esc(date(radio.measured_at)) +
-            '<br>Gateway receipt: ' + esc(date(radio.received_at)) + '<br>Estimated accuracy: ' +
+            '<br>Gateway receipt: ' + esc(date(radio.received_at)) + '<br>Provider resolution: ' + esc(date(radio.resolved_at)) +
+            (radio.time_basis === 'ambiguous_freshness' ? '<br>Measurement time unknown' : '') +
+            (noRecentReport ? '<br>No recent processed device report' : '') +
+            '<br>Estimated accuracy: ' +
             esc(radio.position.accuracy_m == null ? 'Unknown' : radio.position.accuracy_m + ' m') + '</p>');
-          if (showLabel) layer.bindTooltip(sourceLabel + ' · approximate',{permanent:true,direction:'right'});
+          if (showLabel) layer.bindTooltip(sourceLabel + (radio.displayState === 'Last known' ? ' · last known' : ' · approximate'),{permanent:true,direction:'right'});
           return L.layerGroup([radius,layer]);
         });
       }

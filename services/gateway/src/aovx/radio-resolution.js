@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import { decodeAovxFrame } from './frame.js';
 import { parseAovxMessage } from './messages.js';
 import { transaction } from '../cargo/shared.js';
 
 const minWifi = 2;
 const dailyBudget = 10;
+const providerFailures = new Set(['provider_access_denied','provider_no_matches','provider_rate_limited','provider_unavailable']);
 
 export const validatedLteProfile = "gl110-ua-kyivstar";
 export function wifiRequest(list) {
@@ -45,6 +47,13 @@ export function radioRequest(extensions, method = 'wifi', profile) {
     : wifiRequest(extensions?.wifiList);
 }
 
+export function radioInputFailure(extensions, profile) {
+  const list = extensions?.baseStationInformation;
+  return profile !== validatedLteProfile || (list?.records?.length &&
+    list.records.every(record => record.mccHex !== '00ff' || record.mncHex !== '0003'))
+    ? 'unsupported_radio_profile' : 'invalid_cell_data';
+}
+
 // An adapter must establish radio-only resolution from its provider contract.
 export function validateResolution(result) {
   const {latitude,longitude,accuracy,source,ipFallback} = result ?? {};
@@ -56,12 +65,21 @@ export function validateResolution(result) {
   return {latitude,longitude,accuracy_m:accuracy,source,trust:'unverified'};
 }
 
+// Without independent radio time, only a first binding can establish tenant ownership.
+export const firstBinding = `NOT EXISTS (SELECT 1 FROM telemetry_aovx_device_bindings prior
+  WHERE prior.id<>b.id AND (prior.device_id_bcd=b.device_id_bcd OR prior.device_id=b.device_id))`;
+
+export function cellSignature(cells) {
+  const set = cells.map(({cid,lac}) => cid + ':' + lac).sort();
+  return createHash('sha256').update(set.join(',')).digest('hex');
+}
+
 const active = `JOIN telemetry_aovx_device_bindings b ON b.id=r.binding_id AND b.state='active'
   JOIN telemetry_aovx_packet_events e ON e.packet_id=r.packet_id AND e.tenant_id=b.tenant_id AND e.device_id=b.device_id
   JOIN telemetry_devices d ON d.id=b.device_id AND d.tenant_id=b.tenant_id
     AND d.enabled AND d.mode='real' AND d.identity_kind='physical'`;
 
-export function createRadioResolution(pool, provider, logger = console, method = 'wifi', profile) {
+export function createRadioResolution(pool, provider, logger = console, method = 'wifi', profile, allowUntimedCell = false) {
   let timer, running;
   async function poll() {
     // One reservation per observation, even after a lost response or process restart.
@@ -70,32 +88,47 @@ export function createRadioResolution(pool, provider, logger = console, method =
       await db.query(`UPDATE telemetry_aovx_radio_resolution
         SET status='unresolved', failure=CASE WHEN status='attempted' THEN 'outcome_unknown' ELSE 'expired' END,
             finished_at=clock_timestamp()
-        WHERE (status='pending' AND measured_at < now()-interval '5 minutes')
+        WHERE (status='pending' AND COALESCE(measured_at,received_at) < now()-interval '5 minutes')
            OR (status='attempted' AND attempted_at < now()-interval '1 minute')`);
       const {rows:[{count}]} = await db.query(`SELECT count(*)::int FROM telemetry_aovx_radio_resolution
         WHERE attempted_at >= date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`);
       if (count >= dailyBudget) return null;
-      const {rows:[row]} = await db.query(`SELECT r.packet_id,p.raw_payload
+      const {rows:[row]} = await db.query(`SELECT r.packet_id,r.binding_id,r.measured_at,p.raw_payload,
+          (CASE WHEN r.measured_at IS NULL THEN ${firstBinding} ELSE true END) AS eligible
         FROM telemetry_aovx_radio_resolution r ${active}
         JOIN gateway_packets p ON p.id=r.packet_id AND p.aovx_processing_state='processed'
-        WHERE r.status='pending' AND r.measured_at >= now()-interval '5 minutes'
+        WHERE r.status='pending' AND COALESCE(r.measured_at,r.received_at) >= now()-interval '5 minutes'
           AND NOT EXISTS (SELECT 1 FROM telemetry_aovx_radio_resolution recent
             WHERE recent.binding_id=r.binding_id AND recent.attempted_at >= now()-interval '1 minute')
         ORDER BY r.packet_id DESC LIMIT 1 FOR UPDATE OF r,b,d SKIP LOCKED`);
       if (!row) return null;
-      let request;
+      let request, extensions;
       try {
         const frame = decodeAovxFrame(row.raw_payload);
-        if (frame.messageId === 512 && frame.checksumMatchesXor)
-          request = radioRequest(parseAovxMessage(frame).data.observedExtensions,method,profile);
+        if (frame.messageId === 512 && frame.checksumMatchesXor) {
+          extensions = parseAovxMessage(frame).data.observedExtensions;
+          request = radioRequest(extensions,method,profile);
+        }
       } catch { /* Invalid queued frame never reaches the provider. */ }
-      if (!request) {
+      let failure = !row.eligible ? 'custody_ineligible'
+        : !row.measured_at && (method !== 'cell' || !allowUntimedCell) ? 'ambiguous_freshness'
+          : !request ? (method === 'cell' ? radioInputFailure(extensions,profile) : 'invalid_radio_data') : null;
+      const signature = request?.cells ? cellSignature(request.cells) : null;
+      if (!failure && signature) {
+        const {rowCount} = await db.query(`SELECT 1 FROM telemetry_aovx_radio_resolution
+          WHERE binding_id=$1 AND provider=$2 AND cell_signature=$3 AND
+            attempted_at >= now()-CASE WHEN status='resolved' THEN interval '5 minutes'
+              ELSE interval '1 day' END LIMIT 1`,[row.binding_id,provider.id,signature]);
+        if (rowCount) failure = 'duplicate_cell_set';
+      }
+      if (failure) {
         await db.query(`UPDATE telemetry_aovx_radio_resolution SET status='unresolved',
-          failure='invalid_radio_data',finished_at=clock_timestamp() WHERE packet_id=$1`,[row.packet_id]);
+          failure=$2,finished_at=clock_timestamp() WHERE packet_id=$1`,[row.packet_id,failure]);
         return null;
       }
       await db.query(`UPDATE telemetry_aovx_radio_resolution SET status='attempted',
-        attempted_at=clock_timestamp(),provider=$2 WHERE packet_id=$1`,[row.packet_id,provider.id]);
+        attempted_at=clock_timestamp(),provider=$2,cell_signature=$3 WHERE packet_id=$1`,
+        [row.packet_id,provider.id,signature]);
       return {packet_id:row.packet_id,request};
     });
     if (!job) return;
@@ -105,7 +138,7 @@ export function createRadioResolution(pool, provider, logger = console, method =
     try {
       const result = await provider.resolve(job.request,{signal});
       if (result?.source === method && !signal.aborted) position = validateResolution(result);
-      failure = 'unresolved_or_unverified_source';
+      failure = signal.aborted ? 'provider_timeout' : (providerFailures.has(result?.failure) ? result.failure : 'unresolved_or_unverified_source');
     } catch {
       if (signal.aborted) failure = 'provider_timeout';
     }
@@ -134,10 +167,16 @@ export function createRadioResolution(pool, provider, logger = console, method =
 export async function radioPositionHistory(db, tenant, device, limit, currentFirst = false) {
   const {rows} = await db.query(`SELECT r.packet_id::text,r.measured_at,r.received_at,r.finished_at AS resolved_at,
       r.provider,r.status,r.failure,r.position,
-      (r.status='resolved' AND r.measured_at >= now()-interval '5 minutes') AS fresh
+      COALESCE(r.status='resolved' AND r.measured_at >= now()-interval '5 minutes',false) AS fresh,
+      CASE WHEN r.measured_at IS NULL THEN 'ambiguous_freshness'
+        WHEN r.measured_at < now()-interval '5 minutes' THEN 'historical_observation'
+        ELSE 'timely_measurement' END AS time_basis
     FROM telemetry_aovx_radio_resolution r ${active}
     WHERE b.tenant_id=$1 AND b.device_id=$2
-    ORDER BY ($4::boolean AND r.status='resolved' AND r.measured_at >= now()-interval '5 minutes') DESC,
+      AND (r.measured_at IS NOT NULL OR ${firstBinding})
+    ORDER BY CASE WHEN $4::boolean AND r.status='resolved' THEN
+      CASE WHEN r.measured_at >= now()-interval '5 minutes' THEN 2
+           WHEN r.position->>'source'='cell' THEN 1 ELSE 0 END ELSE 0 END DESC,
       r.packet_id DESC LIMIT $3`,[tenant,device,limit,currentFirst]);
   return {device_id:device, positions:rows};
 }

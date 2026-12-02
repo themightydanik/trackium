@@ -40,7 +40,7 @@ for (const method of ['wifi','cell']) test(`fresh bound ${method} packets share 
     return method === 'cell' ? {source:'cell',ipFallback:false,latitude:48,longitude:30,accuracy:900} : null;}};
   runtime = createRuntime(db,{
     ...readConfig({DATABASE_URL:url}), host:'127.0.0.1',httpPort:0,tcpPort:0,
-    aovxRadioResolutionEnabled:true, aovxRadioMethod:method, aovxRadioLteProfile:'gl110-ua-kyivstar'
+    aovxRadioResolutionEnabled:true, aovxRadioAllowUntimedCell:true, aovxRadioMethod:method, aovxRadioLteProfile:'gl110-ua-kyivstar'
   },{radioProvider,logger:{info(){},error(){}}});
   await runtime.gateway.start();
   const request = (key,path) => fetch('http://127.0.0.1:' + runtime.gateway.api.address().port +
@@ -71,7 +71,9 @@ for (const method of ['wifi','cell']) test(`fresh bound ${method} packets share 
   for (let i=0;i<20;i++) {
     const result = await request(owner,'/radio-positions');
     assert.equal(result.status,200);
-    const {positions} = await result.json();
+    const {positions:rows} = await result.json();
+    if (method === 'cell') assert.ok(rows.some(row=>row.failure==='historical_observation'));
+    const positions = rows.filter(row=>row.failure!=='historical_observation');
     assert.equal(positions.length,1);
     if (positions[0].status === (method === 'cell' ? 'resolved' : 'unresolved')) {
       assert.deepEqual(positions[0].position,method === 'cell'
@@ -84,17 +86,37 @@ for (const method of ['wifi','cell']) test(`fresh bound ${method} packets share 
   await process(frame(3));
   await delay(2200);
   assert.equal(requests.length,1,'device cooldown prevents an immediate second paid lookup');
-  await process(frame(4,false,secondIdentifier),secondIdentifier);
+  const secondTime = method === 'cell' ? new Date(Date.now()+86400_000) : new Date();
+  await process(frame(4,false,secondIdentifier,secondTime),secondIdentifier);
   for (let i=0;i<40 && requests.length<2;i++) await delay(100);
   assert.equal(requests.length,2,'another active physical tracker is eligible without a device allowlist');
   const secondResponse = await fetch('http://127.0.0.1:' + runtime.gateway.api.address().port +
     '/v1/devices/' + secondDevice.id + '/radio-positions',
     {headers:{authorization:'Bearer '+foreign.token}});
   assert.equal(secondResponse.status,200);
-  assert.equal((await secondResponse.json()).positions.length,1);
+  const {positions:secondPositions} = await secondResponse.json();
+  assert.equal(secondPositions.length,1);
+  if (method === 'cell') {
+    assert.equal(secondPositions[0].measured_at,null);
+    assert.equal(secondPositions[0].time_basis,'ambiguous_freshness');
+    assert.equal(secondPositions[0].fresh,false);
+    assert.equal(secondPositions[0].position.source,'cell');
+  }
   const location = await (await request(owner,'/location')).json();
   assert.equal(location.location,null);
-  if (method === 'cell') assert.equal(location.radio_positions[0].position.source,'cell');
+  if (method === 'cell') {
+    assert.equal(location.radio_positions[0].position.source,'cell');
+    assert.equal(location.radio_positions[0].fresh,true);
+    await db.query(`UPDATE telemetry_aovx_radio_resolution SET measured_at=now()-interval '10 minutes',
+      attempted_at=now()-interval '2 minutes' WHERE binding_id IN
+      (SELECT id FROM telemetry_aovx_device_bindings WHERE device_id=$1) AND status='resolved'`,[device.id]);
+    await delay(2200);
+    const history = (await (await request(owner,'/location')).json()).radio_positions;
+    assert.equal(history[0].time_basis,'historical_observation');
+    assert.equal(history[0].fresh,false);
+    assert.ok(history.some(row=>row.failure==='duplicate_cell_set'));
+    assert.equal(requests.length,2);
+  }
   for (let i=5;i<13;i++) await process(frame(i));
   await db.query(`UPDATE telemetry_aovx_radio_resolution
     SET attempted_at=now()-interval '1 day' WHERE binding_id IN
@@ -106,4 +128,12 @@ for (const method of ['wifi','cell']) test(`fresh bound ${method} packets share 
   assert.equal(requests.length,2,'stored reservations enforce the shared daily budget across trackers');
   await telemetry.revokeAovxDevice(owner.tenant_id,identifier);
   assert.deepEqual((await (await request(owner,'/radio-positions')).json()).positions,[]);
+  if (method === 'cell') {
+    const rebound = await telemetry.register(foreign.tenant_id,{label:'Rebound tracker',mode:'real'});
+    await telemetry.bindAovxDevice(foreign.tenant_id,foreign.id,{device_id:rebound.id,device_id_bcd:identifier});
+    await process(frame(26,false,identifier,secondTime));
+    const {rows:[{count}]} = await db.query(`SELECT count(*)::int FROM telemetry_aovx_radio_resolution r
+      JOIN telemetry_aovx_device_bindings b ON b.id=r.binding_id WHERE b.device_id=$1 AND (r.status='pending' OR r.attempted_at IS NOT NULL)`,[rebound.id]);
+    assert.equal(count,0);
+  }
 });

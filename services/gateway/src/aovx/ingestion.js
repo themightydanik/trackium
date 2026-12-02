@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { decodeAovxFrame } from './frame.js';
 import { parseAovxMessage } from './messages.js';
 import { adaptAovxTelemetry, AOVX_TELEMETRY_PARSER_VERSION } from './telemetry-adapter.js';
-import { radioRequest } from './radio-resolution.js';
+import { firstBinding, radioInputFailure, radioRequest } from './radio-resolution.js';
 import { tenantLock, transaction } from '../cargo/shared.js';
 
 const bindingChanged = Symbol('AOVX binding changed during ingestion');
@@ -33,7 +33,7 @@ async function lockEligibleBinding(client, deviceIdBcd, receivedAt) {
   return device?.enabled && device.mode === 'real' && device.identity_kind === 'physical' ? binding : null;
 }
 
-export function createAovxIngestion(pool, { logger = console, pollMs = 5000, batchSize = 50, onEvent, radioResolutionEnabled = false, radioMethod, radioLteProfile } = {}) {
+export function createAovxIngestion(pool, { logger = console, pollMs = 5000, batchSize = 50, onEvent, radioResolutionEnabled = false, radioMethod, radioLteProfile, allowUntimedCell = false } = {}) {
   let timer = null;
   let running = false;
   let stopped = false;
@@ -159,11 +159,28 @@ export function createAovxIngestion(pool, { logger = console, pollMs = 5000, bat
       );
       const measurement = Date.parse(normalized.event.device_measured_at);
       const lag = packet.received_at.getTime() - measurement;
-      if (radioResolutionEnabled && !existing.rowCount && !normalized.event.extra.buffered &&
-          lag >= 0 && lag <= 300_000 && radioRequest(parsed.data.observedExtensions, radioMethod, radioLteProfile)) {
-        await client.query(`INSERT INTO telemetry_aovx_radio_resolution(packet_id,binding_id,measured_at,received_at)
-          SELECT $1,$2,$3,$4 WHERE $3::timestamptz >= now()-interval '5 minutes'
-          ON CONFLICT (packet_id) DO NOTHING`,[packet.id,binding.id,normalized.event.device_measured_at,packet.received_at]);
+      if (radioResolutionEnabled && !existing.rowCount && !normalized.event.extra.buffered) {
+        const radio = radioRequest(parsed.data.observedExtensions,radioMethod,radioLteProfile);
+        const timely = lag >= 0 && lag <= 300_000;
+        const unknownTime = !Number.isFinite(measurement) || lag < 0;
+        const untimed = radio && radioMethod === 'cell' && unknownTime && allowUntimedCell &&
+          !binding.effective_at && (await client.query(`SELECT ${firstBinding} AS eligible
+            FROM telemetry_aovx_device_bindings b WHERE b.id=$1`,[binding.id])).rows[0]?.eligible;
+        const packetExtensions = parsed.data.observedExtensions;
+        const failure = radio && (timely || untimed) ? null
+          : radioMethod !== 'cell' || !packetExtensions.baseStationInformation ? undefined
+            : !radio ? radioInputFailure(packetExtensions,radioLteProfile)
+              : unknownTime ? 'ambiguous_freshness' : 'historical_observation';
+        if (failure !== undefined) {
+          const measuredAt = unknownTime ? null : normalized.event.device_measured_at;
+          await client.query(`INSERT INTO telemetry_aovx_radio_resolution
+            (packet_id,binding_id,measured_at,received_at,status,failure,finished_at)
+            SELECT $1,$2,$3,$4,CASE WHEN $5::text IS NULL THEN 'pending' ELSE 'unresolved' END,$5,
+              CASE WHEN $5::text IS NOT NULL THEN clock_timestamp() END
+            WHERE (CASE WHEN $5::text IS NULL THEN COALESCE($3::timestamptz,$4::timestamptz)
+              ELSE $4::timestamptz END) >= now()-interval '5 minutes'
+            ON CONFLICT (packet_id) DO NOTHING`,[packet.id,binding.id,measuredAt,packet.received_at,failure]);
+        }
       }
       return { processed: true, duplicate: existing.rowCount > 0, eventId };
     });

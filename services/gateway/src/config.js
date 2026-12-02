@@ -34,7 +34,7 @@ export function readConfig(env = process.env) {
   ) {
     throw new Error('ENABLE_FIXTURE_ADAPTER must be true or false');
   }
-  for (const name of ['ENABLE_WEB_WORKSPACE', 'ENABLE_SERVER_SIMULATOR', 'ENABLE_NATIVE_CLIENTS', 'AOVX_SERVER_ACK_ENABLED', 'ENABLE_TCP_RECEIVER', 'ENABLE_LOCAL_NOTIFICATIONS', 'DEVICE_ACTIVATION_ENABLED', 'CORE_DEVICE_ACCESS_ENABLED', 'AOVX_RADIO_RESOLUTION_ENABLED'])
+  for (const name of ['ENABLE_WEB_WORKSPACE', 'ENABLE_SERVER_SIMULATOR', 'ENABLE_NATIVE_CLIENTS', 'AOVX_SERVER_ACK_ENABLED', 'ENABLE_TCP_RECEIVER', 'ENABLE_LOCAL_NOTIFICATIONS', 'DEVICE_ACTIVATION_ENABLED', 'CORE_DEVICE_ACCESS_ENABLED', 'AOVX_RADIO_RESOLUTION_ENABLED', 'AOVX_RADIO_ALLOW_UNTIMED_CELL'])
     if (env[name] !== undefined && !['true', 'false'].includes(env[name]))
       throw new Error(name + ' must be true or false');
   const coreAndroidFingerprint = env.CORE_ANDROID_CERT_SHA256?.toUpperCase();
@@ -148,6 +148,7 @@ export function readConfig(env = process.env) {
     aovxObservationsToken,
     aovxRadioResolutionEnabled,
     aovxRadioMethod,
+    aovxRadioAllowUntimedCell: env.AOVX_RADIO_ALLOW_UNTIMED_CELL === 'true',
     aovxRadioLteProfile,
     aovxUnwiredToken: unwiredToken,
     proofs: proofConfig(env),

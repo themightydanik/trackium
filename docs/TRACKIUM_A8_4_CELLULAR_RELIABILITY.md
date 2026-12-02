@@ -1,0 +1,34 @@
+# A8.4 cellular reliability and physical acceptance
+
+## Root cause and evidence
+
+The operator's December 2 summary establishes that 18 of 19 received packets hit the existing transfer custody rejection. That guard rejects buffered reports, missing/invalid measurement time, measurement before cutover, measurement after receipt and known pre-transfer repeats. The shared error string and available aggregates do not identify the exact trigger for each of the 18. A future date in 2028 fails the upper bound, and a measurement from before cutover fails the lower bound. A structurally valid F0 record and a new TCP receipt do not change these decisions. The single accepted two-cell observation reached Unwired Labs and received an application-level no-match despite HTTP 200.
+
+The [GAL workbook](AOVX_GAL_Series_Platform_Protocol_V3.0_exact_dump.md) and [parser contract](AOVX_TELEMETRY_CORE_CONTRACT.md) describe a BCD packet time, a 16-bit sequence, frame identity, status bit 31 for buffering, F0 base stations and F4 Wi-Fi. They do not supply an independent clock for the radio scan. Sequence numbers can wrap or reset. A non-buffered flag describes the report mode, and receipt is the Gateway's transport time. Neither authenticates when the scan occurred. Exact frame identity is used for repeat detection. No GNSS fix or position is needed for radio lookup.
+
+The earlier operator-provided real six-cell lookup succeeded within the stated accuracy radius. The later two-cell subset did not match even though both cells were in the earlier set. A different six-cell set overlaps only partially and may reflect a different scan. It cannot be combined across packets or presented as current because it was historical. These observations do not establish a provider minimum or justify repeated paid subset probes. Each request sends up to six unique cells in original F0 order. Keep the approved provider. HERE Positioning is a candidate for a separate commercial evaluation of LTE database coverage at the Kyiv site, price/budget limits, radio-only and no-match behavior, request mapping and retention/display rights. Its Kyiv performance and terms for this use are unverified. [HERE Positioning](https://www.here.com/platform/positioning)
+
+## Gateway rules
+
+- The normal accepted/timely radio path is independent of GNSS coordinates and fix state. The existing transfer telemetry guard remains the authority for every accepted packet. Rejected packets are never queued and no old packet history is rewritten.
+- Optional untimed Cell mode queues an accepted, non-buffered report with missing or implausibly future measurement time only on the original active binding with no earlier binding for its tracker identifier or device. The worker independently rechecks binding eligibility. It requires recent Gateway receipt as an outbound queue bound, never as scan time. API measurement time is null and resolution is never fresh. Reports with a plausible but stale measurement are not resolved. Gateway and provider times stay separate. The original reported bytes remain in the restricted journal.
+- Transfer and rebinding records remain isolated by tenant and binding. In particular, the transferred tracker described in the December evidence cannot use untimed mode to overcome the existing custody guard. Use an eligible in-window accepted report, or obtain a manufacturer-verified scan freshness protocol before proposing any broader behavior. Do not reset or recreate a binding to evade custody history.
+- The existing queue, provider request cap, cooldown, timeout, TLS and response limits remain. The worker suppresses the same outbound cell set per binding/provider for up to 24 hours after a non-success or uncertain attempt and five minutes after a success. This durable fingerprint canonicalizes set order only for deduplication. Outbound order stays unchanged. No response is substituted and no paid request is retried.
+- Provider no-match, access denial, rate limit and timeout use stable reasons. Application errors do not create coordinates. Custody rejection is distinguishable in packet diagnostics, and accepted but unusable F0 can be classified as historical, ambiguous, invalid or unsupported. No provider text, token or raw radio identifiers appear in that result.
+- Fleet Map prioritizes a timely estimate, otherwise retains the latest cellular estimate with its accuracy and Last known label. Unknown measurement time and lack of a recent processed report are explicitly labeled. A map pin does not establish the tracker is connected. Last-known results are scoped to the still-active authorized binding, separate from Wi-Fi, GNSS, Cargo and proof paths.
+
+## Rollout and rollback
+
+Migration 027 allows null measurement time and adds a request fingerprint and lookup index. It is additive for existing rows. Automatic startup migration requires rollout approval. Once untimed rows exist, leave schema 027 in place during binary rollback. Do not restore the NOT NULL constraint while those rows exist.
+
+Keep the existing A8.3 approved variables and token. Only on a verified first-binding installation, CTO may authorize `AOVX_RADIO_ALLOW_UNTIMED_CELL=true` (default off). Disable this option to stop new untimed lookups. Existing resolved estimates stay visible as historical while radio resolution is enabled. Disable `AOVX_RADIO_RESOLUTION_ENABLED` to stop requests and hide radio projection. Do not manually replay journal rows.
+
+## Physical acceptance
+
+1. In an authorized window verify current firmware/profile and active binding history, record the deployed SHA, and independently record the test area. Use the existing approved token and hard budget.
+2. Observe a new, unbuffered report with validated F0 and note its journal reference. Verify that buffered, old and transfer-ineligible reports remain excluded and do not create billable work.
+3. For the transferred tracker, obtain a normally accepted timely report. Verify a unique request and its actual outcome. If no match, keep the result unavailable and wait for a genuinely different observation rather than resubmitting.
+4. For an original-binding tracker with approved untimed mode, verify missing/invalid time yields only Last known and Measurement time unknown. Compare any location with the independent area and the provider radius. Verify receipt and resolution time are displayed separately.
+5. Let a successful estimate age past five minutes. Confirm it remains on the same authorized Fleet Map as Last known, with accuracy radius. Toggle labels and check the popup still distinguishes source and uncertainty. Revoke on a controlled test binding or validate equivalent isolation with approved fixtures, and confirm data is hidden. Verify no shipment checkpoints, lifecycle events or proof publication were driven by either result.
+
+No production changes, physical-device validation or provider calls were performed for this PR.
