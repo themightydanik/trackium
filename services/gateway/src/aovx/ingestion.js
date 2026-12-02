@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { decodeAovxFrame } from './frame.js';
 import { parseAovxMessage } from './messages.js';
 import { adaptAovxTelemetry, AOVX_TELEMETRY_PARSER_VERSION } from './telemetry-adapter.js';
-import { wifiRequest } from './radio-resolution.js';
+import { radioRequest } from './radio-resolution.js';
 import { tenantLock, transaction } from '../cargo/shared.js';
 
 const bindingChanged = Symbol('AOVX binding changed during ingestion');
@@ -33,7 +33,7 @@ async function lockEligibleBinding(client, deviceIdBcd, receivedAt) {
   return device?.enabled && device.mode === 'real' && device.identity_kind === 'physical' ? binding : null;
 }
 
-export function createAovxIngestion(pool, { logger = console, pollMs = 5000, batchSize = 50, onEvent, radioResolutionEnabled = false } = {}) {
+export function createAovxIngestion(pool, { logger = console, pollMs = 5000, batchSize = 50, onEvent, radioResolutionEnabled = false, radioMethod, radioLteProfile } = {}) {
   let timer = null;
   let running = false;
   let stopped = false;
@@ -160,7 +160,7 @@ export function createAovxIngestion(pool, { logger = console, pollMs = 5000, bat
       const measurement = Date.parse(normalized.event.device_measured_at);
       const lag = packet.received_at.getTime() - measurement;
       if (radioResolutionEnabled && !existing.rowCount && !normalized.event.extra.buffered &&
-          lag >= 0 && lag <= 300_000 && wifiRequest(parsed.data.observedExtensions.wifiList)) {
+          lag >= 0 && lag <= 300_000 && radioRequest(parsed.data.observedExtensions, radioMethod, radioLteProfile)) {
         await client.query(`INSERT INTO telemetry_aovx_radio_resolution(packet_id,binding_id,measured_at,received_at)
           SELECT $1,$2,$3,$4 WHERE $3::timestamptz >= now()-interval '5 minutes'
           ON CONFLICT (packet_id) DO NOTHING`,[packet.id,binding.id,normalized.event.device_measured_at,packet.received_at]);

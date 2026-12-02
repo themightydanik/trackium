@@ -47,11 +47,12 @@ export function createRuntime(
   if (radioEnabled && (!worker || !provider || !/^[a-z0-9_-]{1,32}$/.test(provider.id ?? '') ||
       typeof provider.resolve !== 'function'))
     throw new Error('AOVX radio resolution requires an approved provider adapter and background worker');
-  const radio = radioEnabled ? createRadioResolution(pool, provider, logger) : null;
+  const radio = radioEnabled ? createRadioResolution(pool, provider, logger, config.aovxRadioMethod, config.aovxRadioLteProfile) : null;
   const radioHistory = radio && ((tenant, device, limit, currentFirst) =>
     radioPositionHistory(pool, tenant, device, limit, currentFirst));
   const aovxIngestion = createAovxIngestion(pool, { logger, onEvent: shipments.onTelemetry,
-    radioResolutionEnabled: radioEnabled });
+    radioResolutionEnabled: radioEnabled, radioMethod: config.aovxRadioMethod,
+    radioLteProfile: config.aovxRadioLteProfile });
   const integritas = config.integritasMode === 'test' ? createIntegritas(pool) : null;
   let stopIntegritas = async () => {};
   const notifications = config.localNotificationsEnabled ? createNotifications(pool) : null;

@@ -1,5 +1,6 @@
 # A8.2 physical tracker radio positioning
 
+For LTE mode and the current resolver contract, see [A8.3 Cell-ID positioning](TRACKIUM_A8_3_CELLULAR_RESOLUTION.md). The document below records the original Wi-Fi release.
 ## Evidence and provider choice
 
 The owner supplied November 30 production journal aggregates for 97 physical GL110-GL `0x0200` packets. All 97 had structurally valid F4 Wi-Fi, 39 had structurally valid F0 cellular, 92 were buffered custody rejections and five were processed. Four processed rows were eligible under the legacy live-position projection; their origin and physical accuracy remain unverified. These aggregates were supplied by the owner. No fresh private raw capture or credential was available in this workspace.

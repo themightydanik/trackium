@@ -13,7 +13,7 @@ import {encodeAovxFrame} from '../src/aovx/frame.js';
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('TEST_DATABASE_URL required (disposable database)');
 
-test('only fresh bound F4 packets queue, with tenant isolation, no retry and no fabricated position', {timeout:18000}, async t => {
+for (const method of ['wifi','cell']) test(`fresh bound ${method} packets share custody, budget and API boundaries`, {timeout:25000}, async t => {
   const schema = 'radio_test_' + randomUUID().replaceAll('-','');
   const admin = new pg.Pool({connectionString:url});
   await admin.query('CREATE SCHEMA ' + schema);
@@ -36,21 +36,22 @@ test('only fresh bound F4 packets queue, with tenant isolation, no retry and no 
   await telemetry.bindAovxDevice(foreign.tenant_id,foreign.id,{device_id:secondDevice.id,device_id_bcd:secondIdentifier});
   await telemetry.bindAovxDevice(owner.tenant_id,owner.id,{device_id:device.id,device_id_bcd:identifier});
   const requests = [];
-  const radioProvider = {id:'test', async resolve(request) {requests.push(request); return null;}};
+  const radioProvider = {id:'test', async resolve(request) {requests.push(request);
+    return method === 'cell' ? {source:'cell',ipFallback:false,latitude:48,longitude:30,accuracy:900} : null;}};
   runtime = createRuntime(db,{
     ...readConfig({DATABASE_URL:url}), host:'127.0.0.1',httpPort:0,tcpPort:0,
-    aovxRadioResolutionEnabled:true
+    aovxRadioResolutionEnabled:true, aovxRadioMethod:method, aovxRadioLteProfile:'gl110-ua-kyivstar'
   },{radioProvider,logger:{info(){},error(){}}});
   await runtime.gateway.start();
   const request = (key,path) => fetch('http://127.0.0.1:' + runtime.gateway.api.address().port +
     '/v1/devices/'+device.id+path,{headers:{authorization:'Bearer '+key.token}});
-  const frame = (sequence,buffered=false,identifierForFrame=identifier) => {
+  const frame = (sequence,buffered=false,identifierForFrame=identifier, time=new Date()) => {
     const body = Buffer.alloc(40);
     if (buffered) body.writeUInt32BE(0x80000000,4);
-    const digits = new Date().toISOString().slice(2,19).replace(/\D/g,'');
+    const digits = time.toISOString().slice(2,19).replace(/\D/g,'');
     Buffer.from(digits,'hex').copy(body,22);
     return encodeAovxFrame({messageId:512,deviceIdBcd:Buffer.from(identifierForFrame,'hex'),
-      sequenceNumber:sequence,body:Buffer.concat([body,Buffer.from('f40e0011223344550010223344556600','hex')])});
+      sequenceNumber:sequence,body:Buffer.concat([body,Buffer.from('f01a00ff000301234567000010000000ff0003011111110000100200f40e0011223344550010223344556600','hex')])});
   };
   async function process(payload,identifierForFrame=identifier) {
     const row = await persistPacket({payload,remoteAddress:'127.0.0.1',
@@ -61,16 +62,22 @@ test('only fresh bound F4 packets queue, with tenant isolation, no retry and no 
   assert.equal((await process(fresh)).processed,true);
   assert.equal((await process(fresh)).duplicate,true);
   await process(frame(2,true));
+  await process(frame(20,false,identifier,new Date(Date.now()-360_000)));
   for (let i=0;i<40 && !requests.length;i++) await delay(100);
-  assert.deepEqual(requests,[{wifi:['00:11:22:33:44:55','10:22:33:44:55:66'],allowIpFallback:false}]);
+  assert.deepEqual(requests,method === 'cell'
+    ? [{radio:'lte',mcc:255,mnc:3,cells:[{cid:0x1234567,lac:4096},{cid:0x1111111,lac:4098}],allowIpFallback:false}]
+    : [{wifi:['00:11:22:33:44:55','10:22:33:44:55:66'],allowIpFallback:false}]);
   assert.equal((await request(foreign,'/radio-positions')).status,404);
   for (let i=0;i<20;i++) {
     const result = await request(owner,'/radio-positions');
     assert.equal(result.status,200);
     const {positions} = await result.json();
     assert.equal(positions.length,1);
-    assert.equal(positions[0].position,null);
-    if (positions[0].status==='unresolved') break;
+    if (positions[0].status === (method === 'cell' ? 'resolved' : 'unresolved')) {
+      assert.deepEqual(positions[0].position,method === 'cell'
+        ? {source:'cell',trust:'unverified',latitude:48,longitude:30,accuracy_m:900} : null);
+      break;
+    }
     assert.ok(i<19,'pending outcome never persisted');
     await delay(50);
   }
@@ -85,7 +92,18 @@ test('only fresh bound F4 packets queue, with tenant isolation, no retry and no 
     {headers:{authorization:'Bearer '+foreign.token}});
   assert.equal(secondResponse.status,200);
   assert.equal((await secondResponse.json()).positions.length,1);
-  assert.equal((await (await request(owner,'/location')).json()).location,null);
+  const location = await (await request(owner,'/location')).json();
+  assert.equal(location.location,null);
+  if (method === 'cell') assert.equal(location.radio_positions[0].position.source,'cell');
+  for (let i=5;i<13;i++) await process(frame(i));
+  await db.query(`UPDATE telemetry_aovx_radio_resolution
+    SET attempted_at=now()-interval '1 day' WHERE binding_id IN
+      (SELECT id FROM telemetry_aovx_device_bindings WHERE device_id=$1)`,[secondDevice.id]);
+  await db.query(`UPDATE telemetry_aovx_radio_resolution SET attempted_at=now(),status='unresolved'
+    WHERE binding_id IN (SELECT id FROM telemetry_aovx_device_bindings WHERE device_id=$1)`,[device.id]);
+  await process(frame(25,false,secondIdentifier),secondIdentifier);
+  await delay(2200);
+  assert.equal(requests.length,2,'stored reservations enforce the shared daily budget across trackers');
   await telemetry.revokeAovxDevice(owner.tenant_id,identifier);
   assert.deepEqual((await (await request(owner,'/radio-positions')).json()).positions,[]);
 });

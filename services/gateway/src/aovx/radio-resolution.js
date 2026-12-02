@@ -5,7 +5,7 @@ import { transaction } from '../cargo/shared.js';
 const minWifi = 2;
 const dailyBudget = 10;
 
-// F0 remains opaque to outbound requests until GL110 byte order and radio type are verified.
+export const validatedLteProfile = "gl110-ua-kyivstar";
 export function wifiRequest(list) {
   if (list?.matchesObservedEnvelope !== true || !Array.isArray(list.records)) return null;
   const addresses = new Set();
@@ -21,10 +21,34 @@ export function wifiRequest(list) {
     : null;
 }
 
+// F0 has no radio discriminator. Require the operator-selected, validated GL110 profile.
+export function cellRequest(list, profile) {
+  if (profile !== validatedLteProfile || list?.matchesObservedEnvelope !== true ||
+      list.recordLength !== 13 || !Array.isArray(list.records) ||
+      list.recordCount !== list.records.length || list.records.length > 19) return null;
+  const cells = new Map();
+  for (const record of list.records) {
+    if (record?.mccHex !== '00ff' || record.mncHex !== '0003' ||
+        !/^[0-9a-f]{8}$/.test(record.cellIdHex ?? '') || !/^[0-9a-f]{8}$/.test(record.lacHex ?? '')) return null;
+    const cid = Number.parseInt(record.cellIdHex,16);
+    const lac = Number.parseInt(record.lacHex,16);
+    if (cid <= 0xffff || cid > 0xfffffff || lac <= 0 || lac >= 0xffff ||
+        (cells.has(cid) && cells.get(cid) !== lac)) return null;
+    cells.set(cid,lac);
+  }
+  return cells.size ? {radio:'lte',mcc:255,mnc:3,
+    cells:[...cells].slice(0,6).map(([cid,lac]) => ({cid,lac})),allowIpFallback:false} : null;
+}
+
+export function radioRequest(extensions, method = 'wifi', profile) {
+  return method === 'cell' ? cellRequest(extensions?.baseStationInformation,profile)
+    : wifiRequest(extensions?.wifiList);
+}
+
 // An adapter must establish radio-only resolution from its provider contract.
 export function validateResolution(result) {
   const {latitude,longitude,accuracy,source,ipFallback} = result ?? {};
-  if (source !== 'wifi' || ipFallback !== false ||
+  if (!['wifi','cell'].includes(source) || ipFallback !== false ||
       !Number.isFinite(latitude) || Math.abs(latitude)>90 ||
       !Number.isFinite(longitude) || Math.abs(longitude)>180 ||
       (latitude===0 && longitude===0) ||
@@ -37,7 +61,7 @@ const active = `JOIN telemetry_aovx_device_bindings b ON b.id=r.binding_id AND b
   JOIN telemetry_devices d ON d.id=b.device_id AND d.tenant_id=b.tenant_id
     AND d.enabled AND d.mode='real' AND d.identity_kind='physical'`;
 
-export function createRadioResolution(pool, provider, logger = console) {
+export function createRadioResolution(pool, provider, logger = console, method = 'wifi', profile) {
   let timer, running;
   async function poll() {
     // One reservation per observation, even after a lost response or process restart.
@@ -59,24 +83,29 @@ export function createRadioResolution(pool, provider, logger = console) {
             WHERE recent.binding_id=r.binding_id AND recent.attempted_at >= now()-interval '1 minute')
         ORDER BY r.packet_id DESC LIMIT 1 FOR UPDATE OF r,b,d SKIP LOCKED`);
       if (!row) return null;
+      let request;
+      try {
+        const frame = decodeAovxFrame(row.raw_payload);
+        if (frame.messageId === 512 && frame.checksumMatchesXor)
+          request = radioRequest(parseAovxMessage(frame).data.observedExtensions,method,profile);
+      } catch { /* Invalid queued frame never reaches the provider. */ }
+      if (!request) {
+        await db.query(`UPDATE telemetry_aovx_radio_resolution SET status='unresolved',
+          failure='invalid_radio_data',finished_at=clock_timestamp() WHERE packet_id=$1`,[row.packet_id]);
+        return null;
+      }
       await db.query(`UPDATE telemetry_aovx_radio_resolution SET status='attempted',
         attempted_at=clock_timestamp(),provider=$2 WHERE packet_id=$1`,[row.packet_id,provider.id]);
-      return row;
+      return {packet_id:row.packet_id,request};
     });
     if (!job) return;
     let position;
-    let failure = 'invalid_radio_data';
+    let failure = 'provider_unavailable';
     const signal = AbortSignal.timeout(3500);
     try {
-      const frame = decodeAovxFrame(job.raw_payload);
-      const request = frame.messageId===512 && frame.checksumMatchesXor &&
-        wifiRequest(parseAovxMessage(frame).data.observedExtensions.wifiList);
-      if (request) {
-        failure = 'provider_unavailable';
-        const result = await provider.resolve(request,{signal});
-        position = validateResolution(result);
-        failure = 'unresolved_or_unverified_source';
-      }
+      const result = await provider.resolve(job.request,{signal});
+      if (result?.source === method && !signal.aborted) position = validateResolution(result);
+      failure = 'unresolved_or_unverified_source';
     } catch {
       if (signal.aborted) failure = 'provider_timeout';
     }

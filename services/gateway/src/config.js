@@ -1,3 +1,4 @@
+import { validatedLteProfile } from './aovx/radio-resolution.js';
 import { customerMailConfig } from './cargo/customer-mail.js';
 import { roadTilesConfig } from './cargo/road-tiles.js';
 import { vectorTilesConfig } from './cargo/vector-tiles.js';
@@ -107,6 +108,11 @@ export function readConfig(env = process.env) {
   if (aovxServerAckEnabled && (tcpProtocol !== 'aovx' || env.ENABLE_TCP_RECEIVER === 'false'))
     throw new Error('AOVX_SERVER_ACK_ENABLED requires an AOVX TCP receiver');
   const aovxRadioResolutionEnabled = env.AOVX_RADIO_RESOLUTION_ENABLED === 'true';
+  const aovxRadioMethod = env.AOVX_RADIO_METHOD ?? 'wifi';
+  const aovxRadioLteProfile = env.AOVX_RADIO_LTE_PROFILE;
+  if (aovxRadioResolutionEnabled && (!['wifi','cell'].includes(aovxRadioMethod) ||
+      (aovxRadioMethod === 'cell' && aovxRadioLteProfile !== validatedLteProfile)))
+    throw new Error('AOVX radio resolution requires wifi or cell with the validated LTE profile');
   const unwiredToken = aovxRadioResolutionEnabled ? env.AOVX_UNWIRED_LABS_TOKEN : undefined;
   if (aovxRadioResolutionEnabled &&
       (env.AOVX_RADIO_PROVIDER !== 'unwired-labs' || typeof unwiredToken !== 'string' ||
@@ -141,6 +147,8 @@ export function readConfig(env = process.env) {
     aovxServerAckEnabled,
     aovxObservationsToken,
     aovxRadioResolutionEnabled,
+    aovxRadioMethod,
+    aovxRadioLteProfile,
     aovxUnwiredToken: unwiredToken,
     proofs: proofConfig(env),
     nativeEnabled: env.ENABLE_NATIVE_CLIENTS === 'true',

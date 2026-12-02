@@ -315,10 +315,12 @@
       : position?.trust === 'synthetic';
     return eligible && valid(position.gps) ? position : null;
   }
+  const radioLabel = source => source === 'cell' ? 'Cell/LBS' : source === 'wifi' ? 'Wi-Fi' : 'Radio';
   function radioPosition(device) {
     if (device.registry.identity_kind !== 'physical' || device.registry.enabled === false || device.status?.enabled === false) return null;
     return (device.location?.radio_positions || []).find(row => row.status === 'resolved' &&
-      row.fresh === true && row.position?.source === 'wifi' && valid(row.position) &&
+      row.fresh === true && ['wifi','cell'].includes(row.position?.source) && row.position.trust === 'unverified' &&
+      Number.isFinite(row.position.accuracy_m) && row.position.accuracy_m > 0 && valid(row.position) &&
       Date.parse(row.measured_at) >= Date.now() - 300000) ?? null;
   }
   function physicalBreadcrumbs(device) {
@@ -619,15 +621,20 @@
         const showLabel = fleet?.layers.radioLabels !== false;
         bounds.push(p);
         place('radio:' + d.registry.id, JSON.stringify([radio,d.registry.label,showLabel]), () => {
+          const sourceLabel = radioLabel(radio.position.source);
+          const color = radio.position.source === 'cell' ? '#0369a1' : '#6d28d9';
+          const pane = fleet ? 'fleetPositions' : 'overlayPane';
+          const radius = L.circle(p,{pane, radius:radio.position.accuracy_m,
+            color, dashArray:'4 3', weight:1, fillOpacity:.12, interactive:false});
           const layer = L.circleMarker(p,{
-            pane:fleet ? 'fleetPositions' : 'overlayPane', radius:8, weight:2,
-            color:'#6d28d9', dashArray:'4 3', fillOpacity:.2
-          }).bindPopup('<strong>' + esc(d.registry.label) + '</strong><p>Approximate Wi-Fi position · unverified</p>' +
+            pane, radius:8, weight:2,
+            color, dashArray:'4 3', fillOpacity:.2
+          }).bindPopup('<strong>' + esc(d.registry.label) + '</strong><p>Approximate ' + sourceLabel + ' position · unverified</p>' +
             '<p>Provider: ' + esc(radio.provider) + '<br>Device measurement: ' + esc(date(radio.measured_at)) +
             '<br>Gateway receipt: ' + esc(date(radio.received_at)) + '<br>Estimated accuracy: ' +
             esc(radio.position.accuracy_m == null ? 'Unknown' : radio.position.accuracy_m + ' m') + '</p>');
-          if (showLabel) layer.bindTooltip('Wi-Fi · approximate',{permanent:true,direction:'right'});
-          return layer;
+          if (showLabel) layer.bindTooltip(sourceLabel + ' · approximate',{permanent:true,direction:'right'});
+          return L.layerGroup([radius,layer]);
         });
       }
       const obs = reportedPosition(d);
@@ -724,6 +731,7 @@
     focusMap,
     reportedPosition,
     radioPosition,
+    radioLabel,
     physicalBreadcrumbs,
     distanceFromRoad,
     roadGeometry,

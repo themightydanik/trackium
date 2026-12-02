@@ -424,7 +424,7 @@
             provenanceBadge(p.trust) +
             '<small class="cell-note">' +
             (d.registry.identity_kind === 'physical' && !e ? 'Awaiting a decoded observation' : observationTime(e)) +
-            (radio ? '<br>Approximate Wi-Fi position · unverified' : '') +
+            (radio ? '<br>Approximate ' + C.radioLabel(radio.position.source) + ' position · unverified' : '') +
             (d.registry.identity_kind === 'physical' ? (position
               ? '<br>Last known fix · unverified · ' + esc(position.occurred_at)
               : radio ? '' : d.registry.serial && d.registry.enabled !== false ? '<br>Waiting for GPS' : '<br>Current position unavailable') : '') +
@@ -1177,7 +1177,7 @@
     );
   }
   function labelRadioPosition(row) {
-    return row.position ? 'Approximate Wi-Fi position · unverified' : ({
+    return row.position ? 'Approximate ' + C.radioLabel(row.position.source) + ' position · unverified' : ({
       pending:'Awaiting resolution',attempted:'Resolution in progress',unresolved:'Position unavailable'
     }[row.status] || 'Position unavailable');
   }
@@ -1218,7 +1218,7 @@
         ['Observation eligibility', reasons[position.reason]],
         ['Last-known position age', position.last_known ? (position.last_known.stale ? 'Older than 15 minutes' : 'Within 15 minutes') : null],
         ['Last known fix (UTC)', position.conflict ? 'Unavailable: conflicting fixes' : position.last_known_at]
-      ]) + (Array.isArray(d.radio_positions) ? '<details class="ops-disclosure"><summary>Wi-Fi positioning history</summary>' +
+      ]) + (Array.isArray(d.radio_positions) ? '<details class="ops-disclosure"><summary>Radio positioning history</summary>' +
         (d.radio_positions.length ? '<ol class="ux-timeline">' + d.radio_positions.map(row => '<li>' + fields([
           ['Status', labelRadioPosition(row)],
           ['Device measurement (UTC)', row.measured_at], ['Gateway receipt (UTC)', row.received_at],
@@ -1226,7 +1226,7 @@
           ['Latitude', row.position?.latitude], ['Longitude', row.position?.longitude],
           ['Estimated accuracy', row.position ? (row.position.accuracy_m == null ? 'Unknown' : row.position.accuracy_m + ' m') : null],
           ['Reason', row.failure], ['Packet reference', row.packet_id]
-        ]) + '</li>').join('') + '</ol>' : '<p>No Wi-Fi resolution records.</p>') + '</details>' : '') +
+        ]) + '</li>').join('') + '</ol>' : '<p>No radio resolution records.</p>') + '</details>' : '') +
         '<details class="ops-disclosure"><summary>Packet & parser details</summary>' + fields([
         ['Last received packet reference', packet?.packet_ref],
         ['Last received message type', Number.isInteger(packet?.message_id)
