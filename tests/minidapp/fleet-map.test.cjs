@@ -264,6 +264,31 @@ test('selected physical history stays distinct from the latest fix and the activ
   } finally { await stop(); }
 });
 
+test('cell estimates keep uncertainty and provenance when positioning labels are hidden', async () => {
+  await start();
+  try {
+    const time = new Date().toISOString();
+    const {page,context} = await fixturePage(1440,'light',{
+      customer:true, registry:{...fixture.registry,identity_kind:'physical',mode:'real'},
+      physicalLocation:null, radioPositions:[{status:'resolved',fresh:true,measured_at:time,received_at:time,
+        provider:'fixture',position:{latitude:49,longitude:18,source:'cell',accuracy_m:900,trust:'unverified'}}]
+    });
+    try {
+      await page.evaluate(() => { location.hash = '#map'; });
+      await page.getByText('Cell/LBS · approximate',{exact:true}).waitFor();
+      const pane = page.locator('.leaflet-fleetPositions-pane');
+      assert.equal(await pane.locator('path').count(),2);
+      await page.getByLabel('Show positioning labels').uncheck();
+      await page.getByText('Cell/LBS · approximate',{exact:true}).waitFor({state:'detached'});
+      assert.equal(await pane.locator('path').count(),2);
+      await pane.locator('path.leaflet-interactive').click();
+      await page.getByText('Approximate Cell/LBS position · unverified',{exact:true}).waitFor();
+      await page.getByText(/Estimated accuracy: 900 m/).waitFor();
+      assert.equal(await page.locator('.ux-device-position').count(),0);
+    } finally { await context.close(); }
+  } finally { await stop(); }
+});
+
 test('Fleet Map V3 panels and full screen keep one canvas and preserve selection', async () => {
   await start();
   try {

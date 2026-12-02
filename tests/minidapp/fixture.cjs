@@ -202,7 +202,7 @@ async function fixturePage(width = 1440, scheme = 'light', source = {}, contextO
       data = { status:'unknown', last_event_at:'2026-01-01T00:00:00Z', mode:source.pilot ? 'real' : 'synthetic',
         ...(source.pilot && {aovx_binding_active:source.bindingActive}) };
     else if (p.endsWith('/location') && Object.hasOwn(source,'physicalLocation'))
-      data = {location:source.physicalLocation};
+      data = {location:source.physicalLocation, ...(source.radioPositions && {radio_positions:source.radioPositions})};
     else if (p === `/v1/devices/${deviceId}/events` && source.physicalHistory)
       data = {events:source.physicalHistory};
     else if (p.endsWith('/location'))

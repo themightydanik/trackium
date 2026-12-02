@@ -23,13 +23,26 @@ export function createUnwiredProvider(token, fetchImpl = fetch) {
   return {
     id:'unwired-labs',
     async resolve(request, {signal}) {
-      if (request.allowIpFallback !== false || request.wifi.length < 2) return null;
+      if (request.allowIpFallback !== false) return null;
+      let observations, source;
+      if (request.radio === 'lte' && request.mcc === 255 && request.mnc === 3 &&
+          Array.isArray(request.cells) && request.cells.length >= 1 && request.cells.length <= 6) {
+        const cells = request.cells.map(({cid,lac}) => ({cid,lac}));
+        if (cells.some(({cid,lac}) => !Number.isInteger(cid) || cid <= 0xffff || cid > 0xfffffff ||
+          !Number.isInteger(lac) || lac <= 0 || lac >= 0xffff)) return null;
+        observations = {radio:'lte',mcc:255,mnc:3,cells};
+        source = 'cell';
+      } else if (!request.radio && Array.isArray(request.wifi) && request.wifi.length >= 2 &&
+          request.wifi.length <= 15) {
+        observations = {wifi:request.wifi.map(bssid => ({bssid}))};
+        source = 'wifi';
+      } else return null;
       const response = await fetchImpl(endpoint, {
         method:'POST', redirect:'error', signal,
         headers:{'content-type':'application/json'},
         body:JSON.stringify({
           token,
-          wifi:request.wifi.map(bssid => ({bssid})),
+          ...observations,
           address:0,
           fallbacks:{all:0,ipf:0,lacf:0,scf:0}
         })
@@ -40,7 +53,7 @@ export function createUnwiredProvider(token, fetchImpl = fetch) {
       }
       const result = await boundedJson(response);
       if (result?.status !== 'ok' || Object.hasOwn(result,'fallback') || result.aged) return null;
-      return {latitude:result.lat,longitude:result.lon,accuracy:result.accuracy,source:'wifi',ipFallback:false};
+      return {latitude:result.lat,longitude:result.lon,accuracy:result.accuracy,source,ipFallback:false};
     }
   };
 }
