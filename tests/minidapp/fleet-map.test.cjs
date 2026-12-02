@@ -290,6 +290,10 @@ test(`cell estimates retain provenance and accuracy with hidden labels: ${basis}
       await page.getByText(/Estimated accuracy: 900 m/).waitFor();
       if (basis === 'ambiguous_freshness') await page.getByText(/Measurement time unknown/).waitFor();
       await page.getByText(/Provider resolution:/).waitFor();
+      if (process.env.TRACKIUM_CELL_SCREENSHOTS) {
+        await page.locator('#workspace-map').screenshot({
+          path:join(process.env.TRACKIUM_CELL_SCREENSHOTS,basis+'.png'), animations:'disabled'});
+      }
       assert.equal(await page.locator('.ux-device-position').count(),0);
     } finally { await context.close(); }
   } finally { await stop(); }

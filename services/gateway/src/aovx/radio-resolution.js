@@ -164,19 +164,24 @@ export function createRadioResolution(pool, provider, logger = console, method =
   };
 }
 
-export async function radioPositionHistory(db, tenant, device, limit, currentFirst = false) {
+export async function radioPositionHistory(db, tenant, device, limit, currentFirst = false, cellOnly = false) {
   const {rows} = await db.query(`SELECT r.packet_id::text,r.measured_at,r.received_at,r.finished_at AS resolved_at,
       r.provider,r.status,r.failure,r.position,
       COALESCE(r.status='resolved' AND r.measured_at >= now()-interval '5 minutes',false) AS fresh,
+      CASE WHEN r.measured_at IS NULL THEN 'unknown'
+        WHEN r.measured_at >= now()-interval '1 minute' THEN 'current'
+        WHEN r.measured_at >= now()-interval '5 minutes' THEN 'recent'
+        ELSE 'historical' END AS freshness,
       CASE WHEN r.measured_at IS NULL THEN 'ambiguous_freshness'
         WHEN r.measured_at < now()-interval '5 minutes' THEN 'historical_observation'
         ELSE 'timely_measurement' END AS time_basis
     FROM telemetry_aovx_radio_resolution r ${active}
     WHERE b.tenant_id=$1 AND b.device_id=$2
       AND (r.measured_at IS NOT NULL OR ${firstBinding})
+      AND (NOT $5::boolean OR (r.status='resolved' AND r.position->>'source'='cell'))
     ORDER BY CASE WHEN $4::boolean AND r.status='resolved' THEN
       CASE WHEN r.measured_at >= now()-interval '5 minutes' THEN 2
            WHEN r.position->>'source'='cell' THEN 1 ELSE 0 END ELSE 0 END DESC,
-      r.packet_id DESC LIMIT $3`,[tenant,device,limit,currentFirst]);
+      r.packet_id DESC LIMIT $3`,[tenant,device,limit,currentFirst,cellOnly]);
   return {device_id:device, positions:rows};
 }

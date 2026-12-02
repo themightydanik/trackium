@@ -1181,10 +1181,24 @@
       pending:'Awaiting resolution',attempted:'Resolution in progress',unresolved:'Position unavailable'
     }[row.status] || 'Position unavailable');
   }
+  function radioFailure(reason) {
+    const explanation = {
+      provider_no_matches:'No matching cells',
+      provider_access_denied:'Provider access denied',
+      provider_timeout:'Provider timed out',
+      historical_observation:'Measurement is outside the lookup window',
+      ambiguous_freshness:'Measurement time cannot establish freshness',
+      custody_ineligible:'Outside the authorized custody window'
+    }[reason];
+    return explanation ? explanation + ' (' + reason + ')' : reason;
+  }
   function deviceDiagnostics(d) {
     const observation = d.observation;
     const position = d.position;
     const packet = d.packet;
+    const lastF0 = d.last_accepted_f0;
+    const recentAttempt = d.radio_positions?.[0];
+    const lastCell = d.last_cell_position;
     const ingestion = {
       pending: 'Pending processing or retry', rejected: 'Processing failure',
       unbound: 'No eligible binding at ingestion', processed: 'Processed',
@@ -1203,13 +1217,24 @@
       eligible: 'Eligible real-time fix'
     };
     return '<p class="lab-observation-state">' + esc(d.binding === 'active' ? 'Active binding' : 'Unbound device') +
-      ' · ' + esc(d.packet_recency === 'recent' ? 'Recent packet' : 'No recent data') +
+      ' · ' + esc(d.packet_recency === 'recent' ? 'Recent packet receipt' : 'No recent packet receipt') +
       ' · ' + provenanceBadge(d.trust) + '</p>' + fields([
         ['Last packet received (UTC)', packet?.received_at],
         ['Packet processing', packetResult[packet?.failure_stage] ??
           (packet?.decoding === 'opaque' ? 'Unsupported message retained in journal' :
             packet?.decoding === 'failed' ? 'Processing failure' : ingestion[packet?.ingestion])],
-        ['Last decoded observation received (UTC)', observation?.received_at],
+        ['Last accepted report received (UTC)', observation?.received_at],
+        ['Last accepted F0 received (UTC)', lastF0?.received_at],
+        ['Cells in last accepted F0', lastF0?.cell_count],
+        ['Last accepted F0 packet reference', lastF0?.packet_ref],
+        ['Latest radio outcome', recentAttempt ? labelRadioPosition(recentAttempt) : null],
+        ['Outcome reason', radioFailure(recentAttempt?.failure)],
+        ['Latest scan timing', recentAttempt?.freshness],
+        ['Last successful Cell/LBS resolved (UTC)', lastCell?.resolved_at],
+        ['Cell/LBS measurement (UTC)', lastCell ? lastCell.measured_at ?? 'Unknown' : null],
+        ['Cell/LBS receipt (UTC)', lastCell?.received_at],
+        ['Cell/LBS estimate', lastCell ? 'Unverified · ' + lastCell.freshness : null],
+        ['Cell/LBS accuracy', lastCell ? lastCell.position.accuracy_m + ' m' : null],
         ['Device measurement time (UTC)', observation?.measured_at],
         ['Latest valid GNSS measurement (UTC)', d.last_valid_gnss_at],
         ['GNSS', { fix: 'Fix', unfix: 'Unfix' }[observation?.gnss]],
@@ -1226,7 +1251,7 @@
           ['Latitude', row.position?.latitude], ['Longitude', row.position?.longitude],
           ['Estimated accuracy', row.position ? (row.position.accuracy_m == null ? 'Unknown' : row.position.accuracy_m + ' m') : null],
           ['Timing', {ambiguous_freshness:'Measurement time unknown',historical_observation:'Historical measurement'}[row.time_basis]],
-          ['Reason', row.failure], ['Packet reference', row.packet_id]
+          ['Reason', radioFailure(row.failure)], ['Packet reference', row.packet_id]
         ]) + '</li>').join('') + '</ol>' : '<p>No radio resolution records.</p>') + '</details>' : '') +
         '<details class="ops-disclosure"><summary>Packet & parser details</summary>' + fields([
         ['Last received packet reference', packet?.packet_ref],

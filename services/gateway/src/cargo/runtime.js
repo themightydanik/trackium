@@ -48,8 +48,8 @@ export function createRuntime(
       typeof provider.resolve !== 'function'))
     throw new Error('AOVX radio resolution requires an approved provider adapter and background worker');
   const radio = radioEnabled ? createRadioResolution(pool, provider, logger, config.aovxRadioMethod, config.aovxRadioLteProfile, config.aovxRadioAllowUntimedCell) : null;
-  const radioHistory = radio && ((tenant, device, limit, currentFirst) =>
-    radioPositionHistory(pool, tenant, device, limit, currentFirst));
+  const radioHistory = radio && ((tenant, device, limit, currentFirst, cellOnly) =>
+    radioPositionHistory(pool, tenant, device, limit, currentFirst, cellOnly));
   const aovxIngestion = createAovxIngestion(pool, { logger, onEvent: shipments.onTelemetry,
     radioResolutionEnabled: radioEnabled, radioMethod: config.aovxRadioMethod,
     radioLteProfile: config.aovxRadioLteProfile, allowUntimedCell: config.aovxRadioAllowUntimedCell });

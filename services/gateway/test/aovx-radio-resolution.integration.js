@@ -8,7 +8,8 @@ import {createRuntime} from '../src/cargo/runtime.js';
 import {createTelemetryService, provisionTenant} from '../src/telemetry/service.js';
 import {initialize, persistPacket} from '../src/journal.js';
 import {migrate} from '../src/telemetry/migrate.js';
-import {encodeAovxFrame} from '../src/aovx/frame.js';
+import {parseAovxMessage} from '../src/aovx/messages.js';
+import {decodeAovxFrame,encodeAovxFrame} from '../src/aovx/frame.js';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('TEST_DATABASE_URL required (disposable database)');
@@ -55,7 +56,8 @@ for (const method of ['wifi','cell']) test(`fresh bound ${method} packets share 
   };
   async function process(payload,identifierForFrame=identifier) {
     const row = await persistPacket({payload,remoteAddress:'127.0.0.1',
-      aovx:{messageId:512,deviceIdBcd:identifierForFrame}},db);
+      aovx:{messageId:512,deviceIdBcd:identifierForFrame,
+        parsedPayload:parseAovxMessage(decodeAovxFrame(payload)).data}},db);
     return runtime.aovxIngestion.processPacket(row.id);
   }
   const fresh = frame(1);
@@ -68,6 +70,7 @@ for (const method of ['wifi','cell']) test(`fresh bound ${method} packets share 
     ? [{radio:'lte',mcc:255,mnc:3,cells:[{cid:0x1234567,lac:4096},{cid:0x1111111,lac:4098}],allowIpFallback:false}]
     : [{wifi:['00:11:22:33:44:55','10:22:33:44:55:66'],allowIpFallback:false}]);
   assert.equal((await request(foreign,'/radio-positions')).status,404);
+  assert.equal((await request(foreign,'/diagnostics')).status,404);
   for (let i=0;i<20;i++) {
     const result = await request(owner,'/radio-positions');
     assert.equal(result.status,200);
@@ -100,6 +103,7 @@ for (const method of ['wifi','cell']) test(`fresh bound ${method} packets share 
     assert.equal(secondPositions[0].measured_at,null);
     assert.equal(secondPositions[0].time_basis,'ambiguous_freshness');
     assert.equal(secondPositions[0].fresh,false);
+    assert.equal(secondPositions[0].freshness,'unknown');
     assert.equal(secondPositions[0].position.source,'cell');
   }
   const location = await (await request(owner,'/location')).json();
@@ -123,6 +127,15 @@ for (const method of ['wifi','cell']) test(`fresh bound ${method} packets share 
     assert.equal(bounded[0].fresh,false);
     assert.equal(bounded[0].position.source,'cell');
     assert.ok(bounded.slice(1).every(row=>row.status==='unresolved'));
+    const diagnostics = await (await request(owner,'/diagnostics')).json();
+    assert.equal(diagnostics.last_accepted_f0.cell_count,2);
+    assert.ok(diagnostics.last_accepted_f0.received_at);
+    assert.ok(diagnostics.observation.received_at);
+    assert.equal(diagnostics.last_cell_position.packet_id,history[0].packet_id);
+    assert.equal(diagnostics.last_cell_position.freshness,'historical');
+    assert.equal(diagnostics.radio_positions[0].failure,'historical_observation');
+    assert.ok(!JSON.stringify(diagnostics).includes('01234567'));
+    assert.ok(!Object.hasOwn(diagnostics.last_accepted_f0,'records'));
     assert.equal(requests.length,2);
   }
   for (let i=5;i<(method === 'cell' ? 14 : 13);i++) await process(frame(i));
@@ -136,6 +149,9 @@ for (const method of ['wifi','cell']) test(`fresh bound ${method} packets share 
   assert.equal(requests.length,2,'stored reservations enforce the shared daily budget across trackers');
   await telemetry.revokeAovxDevice(owner.tenant_id,identifier);
   assert.deepEqual((await (await request(owner,'/radio-positions')).json()).positions,[]);
+  const revoked = await (await request(owner,'/diagnostics')).json();
+  assert.equal(revoked.last_cell_position,null);
+  assert.equal(revoked.last_accepted_f0,null);
   if (method === 'cell') {
     const rebound = await telemetry.register(foreign.tenant_id,{label:'Rebound tracker',mode:'real'});
     await telemetry.bindAovxDevice(foreign.tenant_id,foreign.id,{device_id:rebound.id,device_id_bcd:identifier});
