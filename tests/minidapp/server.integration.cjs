@@ -1170,12 +1170,8 @@ test('Closed demo preserves its login through promotion and enrolls a tracker fr
     window.androidExports = [];
     window.TrackiumLiteExport = { postMessage: value => window.androidExports.push(JSON.parse(value)) };
   });
-  await page.getByRole('button',{name:'Export test evidence'}).first().click();
-  await page.waitForFunction(() => window.androidExports.length === 1);
-  const androidProof = await page.evaluate(() => window.androidExports[0]);
-  assert.equal(androidProof.proof.provider, 'integritas');
-  assert.equal(androidProof.proof.on_chain_verified, false);
-  assert.ok(androidProof.evidence);
+  assert.equal(await page.getByRole('button',{name:'Export test evidence'}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Recheck test evidence'}).count(),0);
   assert.equal(await page.getByText('Native Minima proof history · read-only').count(),0);
   assert.ok(requests.every(path => !/^\/v1\/(?:proofs|proof-publisher)/.test(path) &&
     !/^\/v1\/shipments\/[^/]+\/proofs$/.test(path)));
@@ -1231,7 +1227,7 @@ test('Closed demo preserves its login through promotion and enrolls a tracker fr
   await row.getByRole('button',{name:'Device details'}).click();
   const offlineLab = page.locator('#detail-dialog');
   await offlineLab.getByRole('button',{name:'Read now'}).click();
-  await offlineLab.getByText(/No recent data/).waitFor();
+  await offlineLab.locator('.lab-observation-state').getByText(/No recent packet receipt/).waitFor();
   assert.equal(await offlineLab.locator('.ux-lab-last-known').count(),0);
   assert.match(await offlineLab.innerText(), /Current position\s+Unavailable/);
   await capture('device-lab',390);
@@ -1256,8 +1252,8 @@ test('Closed demo preserves its login through promotion and enrolls a tracker fr
   await dialog.getByText('Unverified position',{exact:true}).waitFor();
   assert.equal(await dialog.locator('.ux-lab-history-point').count(),0);
   await dialog.getByRole('button',{name:'Export period JSON'}).click();
-  await page.waitForFunction(() => window.androidExports.length === 2);
-  const diagnosticsExport = await page.evaluate(() => window.androidExports[1]);
+  await page.waitForFunction(() => window.androidExports.length === 1);
+  const diagnosticsExport = await page.evaluate(() => window.androidExports[0]);
   assert.equal(diagnosticsExport.format, 'trackium-device-support-range-v1');
   assert.equal(diagnosticsExport.contains_location_data, false);
   assert.doesNotMatch(await dialog.innerText(), new RegExp(bcd));
@@ -1289,7 +1285,7 @@ test('Closed demo preserves its login through promotion and enrolls a tracker fr
   const transferredRow = page.getByRole('row').filter({ hasText:'Transferred tracker' });
   await transferredRow.getByRole('button',{name:'Device details'}).click();
   await dialog.getByRole('button',{name:'Read now'}).click();
-  await dialog.getByText(/No recent data/).waitFor();
+  await dialog.locator('.lab-observation-state').getByText(/No recent packet receipt/).waitFor();
   assert.equal(await dialog.locator('.ux-lab-last-known').count(),0);
   await dialog.getByRole('button',{name:'Load period'}).click();
   await dialog.getByText('0 observations in the loaded UTC receipt period.').waitFor();

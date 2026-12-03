@@ -1403,7 +1403,7 @@
             .join('') || 'No events'
         ) +
         shipmentDisclosure('Linked proofs', proofCards(arr(data.proofs).filter(p => p.shipment_id === id)
-          .map(proof => ({...proof,shipmentName:record.name})), data.nativeWorkspace)) + '</div>';
+          .map(proof => ({...proof,shipmentName:record.name})), data.nativeWorkspace, {session})) + '</div>';
     } else if (type === 'device') {
       const d = data.devices.find((x) => x.registry.id === id);
       if (!d) return null;

@@ -513,7 +513,8 @@ export function createCargoApi({
             query(url, ['base_revision','target_revision']);
             const ids = ['base_revision','target_revision'].map(key => uuid(url.searchParams.get(key)));
             if (ids[0] === ids[1]) throw new ApiError(400, 'choose two different revisions');
-            return reply(res, 200, await roadRoutes.read(keys, 'compare', ids));
+            const result = await roadRoutes.read(keys, 'compare', ids);
+            return reply(res, 200, restrictedRead ? routeSummary(result) : result);
           }
           query(url, []);
           const action = !segment ? 'list' : segment === 'active' ? 'active' : 'detail';

@@ -13,6 +13,7 @@ import { csrf } from '../src/cargo/pairing.js';
 import { encodeAovxFrame } from '../src/aovx/frame.js';
 import { persistPacket } from '../src/journal.js';
 import { createIntegritas } from '../src/proofs/integritas.js';
+import { createRouteRevisions } from '../src/routing/revisions.js';
 import { buildCommitment } from '../src/proofs/commitment.js';
 import { createTelemetryService, provisionTenant, issueKey } from '../src/telemetry/service.js';
 
@@ -85,6 +86,68 @@ test('evidence timeline is scoped, stable and explicit about provenance', async 
   };
   const tenant = a.tenant_id;
   const path = id => '/v1/shipments/' + id;
+  const routesPath = path(first.id)+'/road-routes';
+  const membershipSentinel = 'private-membership-sentinel';
+  const auditSentinel = 'private-audit-sentinel';
+  const privateData = {actor_account_id:manager.id,membership_epoch:membershipSentinel,audit_note:auditSentinel};
+  const stops = first.route.map(({latitude,longitude}) => ({latitude,longitude,...privateData}));
+  const graph = {id:'1'.repeat(64),engine_version:'3.6.3',osm_snapshot:'2026-01-01',...privateData};
+  const truck = {height_m:4,width_m:2.5,length_m:12,weight_t:20,axle_load_t:8,...privateData};
+  let distance = 14000;
+  const routeFixture = createRouteRevisions(db,{async calculate() {
+    return {profile:'truck',calculated_at:'2026-01-01T00:00:00Z',graph,truck,
+      route:{geometry_format:'polyline6',distance_m:distance,estimated_duration_s:1200,...privateData,
+        legs:[{shape:'_gwj~A_k{fj@_ibE_ibE',distance_m:distance,estimated_duration_s:1200,...privateData,
+          maneuvers:[{type:1,instruction:'Continue',distance_m:distance,estimated_duration_s:1200,
+            begin_shape_index:0,end_shape_index:1,...privateData}]}]},
+      alternatives:{status:'unsupported',routes:[],...privateData},
+      warnings:['STATIC_OSM_SNAPSHOT',privateData], ...privateData};
+  }});
+  const keys = [tenant,first.id];
+  const {revision:base} = await routeFixture.propose({account_id:manager.id},keys,{points:stops,profile:'truck',truck},0,randomUUID());
+  await routeFixture.transition({account_id:manager.id},keys,base.id,'approve',1);
+  await routeFixture.transition({account_id:manager.id},keys,base.id,'activate',2);
+  distance += 1000;
+  const {revision:target} = await routeFixture.propose({account_id:manager.id},keys,{points:stops,profile:'truck',truck},3,randomUUID());
+  const comparePath = routesPath+'/compare?base_revision='+base.id+'&target_revision='+target.id;
+  const assertMinimized = response => {
+    assert.equal(response.status,200);
+    for (const sentinel of [manager.id,owner.id,membershipSentinel,auditSentinel,'Private closure rationale'])
+      assert.ok(!JSON.stringify(response.body).includes(sentinel),'private sentinel escaped');
+    return response.body;
+  };
+  for (const endpoint of [routesPath,routesPath+'/active',routesPath+'/'+target.id,comparePath]) {
+    const allowed = await call(manager,endpoint);
+    assert.equal(allowed.status,200);
+    assert.ok(JSON.stringify(allowed.body).includes(membershipSentinel));
+    const restricted = assertMinimized(await call(viewer,endpoint));
+    assert.equal(restricted.generation,4);
+    assert.equal(restricted.active_revision_id,base.id);
+  }
+  const active = (await call(viewer,routesPath+'/active')).body.revision;
+  assert.equal(active.calculation.route.legs[0].shape,base.calculation.route.legs[0].shape);
+  assert.equal(active.calculation.route.legs[0].maneuvers[0].instruction,'Continue');
+  assert.deepEqual(active.audit.map(entry=>entry.state),['proposed','approved','active']);
+  assert.deepEqual(Object.keys(active.audit[0]).sort(),['generation','occurred_at','state']);
+  const compare = (await call(viewer,comparePath)).body;
+  assert.deepEqual(compare.delta,{distance_m:1000,estimated_duration_s:0});
+  assert.equal(compare.from.id,base.id);
+  assert.equal(compare.to.id,target.id);
+  assert.equal(compare.to.truck.weight_t,20);
+  assert.deepEqual(compare.from.stops,stops.map(({latitude,longitude}) => ({latitude,longitude})));
+  assert.equal((await call(other,comparePath)).status,404);
+
+  // Legacy JSONB can contain extra keys even though current writes validate their input.
+  await db.query(`UPDATE cargo_shipments SET route=(
+    SELECT jsonb_agg(stop || $2::jsonb ORDER BY ordinal)
+    FROM jsonb_array_elements(route) WITH ORDINALITY AS entries(stop,ordinal)
+  ), conditions=conditions || $2::jsonb WHERE id=$1`,[first.id,privateData]);
+  assert.ok(JSON.stringify((await call(manager,path(first.id))).body).includes(auditSentinel));
+  assertMinimized(await call(viewer,path(first.id)));
+  assertMinimized(await call(viewer,'/v1/shipments'));
+  await db.query('UPDATE cargo_shipments SET route=$2,conditions=$3 WHERE id=$1',
+    [first.id,JSON.stringify(first.route),first.conditions]);
+
   const timeline = (actor,id = first.id,query = '') => call(actor,path(id)+'/evidence-timeline'+query);
   assert.equal((await timeline(owner)).status,404);
   config.shipmentEvidenceEnabled = true;
@@ -157,6 +220,13 @@ test('evidence timeline is scoped, stable and explicit about provenance', async 
     VALUES($1,$2,$3,$4,$5,'live','0x00',$6,$7,$8,$9,$10,$11,2,'submitted')`,
   [minima,tenant,first.id,anchor.id,anchor.sequence,address,commitment.envelope,commitment.canonical,
     commitment.digest,commitment.wire,'timeline-fixture']);
+  await db.query('UPDATE cargo_proofs SET test_receipt=$2 WHERE id=$1',[minima,JSON.stringify(privateData)]);
+  await db.query(`INSERT INTO cargo_notification_deliveries(tenant_id,event_id,state,attempts,last_error)
+    VALUES($1,$2,'failed',3,'LOCAL_INBOX_WRITE_FAILED')`,[tenant,anchor.id]);
+  const notifications = assertMinimized(await call(viewer,'/v1/notifications'));
+  assert.equal(notifications.notifications[0].event_id,anchor.id);
+  assert.ok(!Object.hasOwn(notifications.notifications[0],'last_error'));
+  assert.equal((await call(manager,'/v1/notifications')).body.notifications[0].last_error,'LOCAL_INBOX_WRITE_FAILED');
   const [{sequence:closingSequence,canonical_payload:originalBytes,sha256:originalHash}] = (await db.query(
     "SELECT sequence,canonical_payload,sha256 FROM cargo_events WHERE shipment_id=$1 AND event_type='operational_status_changed' ORDER BY sequence LIMIT 1",
     [first.id])).rows;
@@ -164,6 +234,7 @@ test('evidence timeline is scoped, stable and explicit about provenance', async 
   const events = path(first.id)+'/events';
   const laterPage = '?limit=1&after='+(Number(closingSequence)-1);
   const restricted = await call(viewer,events+laterPage);
+  assertMinimized(restricted);
   assert.equal(restricted.status,200);
   assert.equal(restricted.body.next_after,Number(closingSequence));
   assert.deepEqual(Object.keys(restricted.body.events[0]).sort(),
@@ -183,6 +254,7 @@ test('evidence timeline is scoped, stable and explicit about provenance', async 
   for (const target of [proofPage,proofDetail,'/v1/integritas/proofs']) {
     const response = await call(viewer,target);
     assert.equal(response.status,200);
+    assertMinimized(response);
     const row = response.body.proofs?.[0] ?? response.body;
     for (const field of ['canonical_payload','commitment','wire','evidence_sha3_256','operation_id','publisher_address','test_receipt'])
       assert.ok(!Object.hasOwn(row,field),field);
@@ -201,6 +273,7 @@ test('evidence timeline is scoped, stable and explicit about provenance', async 
   assert.equal((await call(null,proofDetail+'/bundle','GET',undefined,readerAuth)).status,403);
   const exported = await call(owner,proofDetail+'/bundle');
   assert.equal(exported.body.proof.wire,commitment.wire);
+  assert.deepEqual(JSON.parse(exported.body.proof.test_receipt),privateData);
   assert.equal(exported.body.records.at(-1).canonical_payload,anchor.canonical_payload);
   assert.equal((await call(other,events)).status,404);
   assert.equal((await call(other,proofDetail)).status,404);
