@@ -15,6 +15,14 @@ class TrustedOriginTest {
         assertFalse(TrustedOrigin.isWorkspace("$origin/app/#unknown"))
     }
 
+    @Test fun recreationRestoresOnlyAnAllowlistedWorkspaceRoute() {
+        assertEquals("$origin/app/#events", TrustedOrigin.restoredWorkspace("$origin/app/#events"))
+        for (url in listOf(null, "$origin/app/?shipment=private", "$origin/app/#private-id",
+            "$origin/app/core", "https://example.test/app/#map")) {
+            assertEquals(TrustedOrigin.HOME, TrustedOrigin.restoredWorkspace(url))
+        }
+    }
+
     @Test fun resourcesUseActualGatewayMount() {
         assertTrue(TrustedOrigin.isResource("$origin/v1/devices?limit=25"))
         assertTrue(TrustedOrigin.isResource("$origin/app/assets/v2/cargo.css"))

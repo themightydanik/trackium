@@ -144,3 +144,105 @@ test('Registry opens authorized off-page Shipment and reports inaccessible targe
     assert.equal(await page.evaluate(() => document.activeElement.id), 'fleet-navigation-notice');
   } finally { await context.close(); }
 });
+
+test('Android Back uses authorized Workspace history, closes dialogs and keeps Fleet context', async () => {
+  const source = {...session,touch:true};
+  const {page,context} = await fixturePage(390,'dark',source,{viewport:{width:390,height:850}});
+  const back = () => page.evaluate(()=>window.TrackiumBack());
+  try {
+    assert.equal(await back(),false);
+    await page.getByRole('button',{name:'Explorer',exact:true}).tap();
+    await page.locator('[data-fleet-shipment]').first().tap();
+    await page.getByRole('button',{name:'Assigned device details',exact:true}).tap();
+    await page.locator('#detail-dialog[open]').waitFor();
+    assert.equal(await back(),true);
+    await page.locator('#detail-dialog[open]').waitFor({state:'detached'});
+    await page.getByRole('button',{name:'Map',exact:true}).tap();
+    const pane = page.locator('#workspace-map .leaflet-map-pane');
+    await pane.evaluate(el=>{window.backTestPane=el;});
+    await page.getByRole('button',{name:'Full screen',exact:true}).tap();
+    await page.locator('#fleet-v3[data-fullscreen="true"]').waitFor();
+    assert.equal(await back(),true);
+    await page.locator('#fleet-v3[data-fullscreen="false"]').waitFor();
+    assert.ok(await pane.evaluate(el=>el===window.backTestPane));
+    await page.getByRole('button',{name:'Inspector',exact:true}).tap();
+    await page.getByRole('button',{name:'Shipment events',exact:true}).tap();
+    await page.locator('.shipment-event-scope').waitFor();
+    assert.equal(await back(),true);
+    await page.locator('#fleet-inspector-heading').getByText(fixture.shipment.name,{exact:true}).waitFor();
+    assert.equal(await back(),false);
+    await navigate(page,'devices');
+    await navigate(page,'events');
+    assert.equal(await back(),true);
+    await page.waitForFunction(()=>location.hash==='#devices');
+    assert.equal(await back(),true);
+    await page.waitForFunction(()=>location.hash==='#map');
+
+    await navigate(page,'events');
+    source.role='viewer';
+    source.scopes=['read'];
+    await page.evaluate(()=>window.TrackiumResume());
+    await page.locator('#lite-company-role').getByText('Viewer · Customer workspace').waitFor();
+    assert.equal(await back(),false,'role changes invalidate the old history');
+  } finally { await context.close(); }
+});
+
+test('Workspace resume removes gated snapshots on expiry and recovers from an outage', async () => {
+  const source={...session,touch:true};
+  const {page,context} = await fixturePage(360,'light',source,{viewport:{width:360,height:850}});
+  try {
+    await page.getByRole('button',{name:'Explorer',exact:true}).tap();
+    const dock=page.getByRole('group',{name:'Fleet workspace'});
+    await page.locator('#fleet-query').focus();
+    await page.setViewportSize({width:360,height:430});
+    assert.equal(await dock.isVisible(),false);
+    await page.locator('#fleet-query').blur();
+    await page.setViewportSize({width:360,height:850});
+    assert.equal(await dock.isVisible(),true);
+    await page.locator('[data-fleet-shipment]').first().tap();
+    await page.getByRole('button',{name:'Assigned device details',exact:true}).tap();
+    await page.locator('#detail-dialog[open]').waitFor();
+    source.offline=true;
+    await page.evaluate(()=>window.TrackiumResume());
+    await page.locator('.connection-state').waitFor();
+    assert.equal(await page.locator('#detail-dialog[open], #fleet-inspector').count(),0);
+    source.offline=false;
+    await page.evaluate(()=>window.TrackiumResume());
+    await page.locator('#fleet-inspector-heading').getByText(fixture.shipment.name,{exact:true}).waitFor();
+    source.phase=401;
+    await page.evaluate(()=>window.TrackiumResume());
+    await page.locator('.connection-state').getByText(/Session expired or revoked/).waitFor();
+    assert.equal(await page.locator('#detail-dialog[open], #fleet-inspector').count(),0);
+  } finally { await context.close(); }
+});
+
+test('Android review export uses the existing bridge only for the allowed proof action', async () => {
+  for (const role of ['owner','viewer']) {
+    const bundle = {proof:fixture.proof,records:[]};
+    const source = {...session,role,scopes:role === 'viewer' ? ['read'] : ['read','shipments'],
+      init:() => {
+        window.savedEvidence = [];
+        window.TrackiumLiteExport = {postMessage: raw => window.savedEvidence.push(JSON.parse(raw))};
+      }, observePage:async page => {
+        await page.route('**/v1/proofs/'+fixture.proof.id+'/bundle',route=>route.fulfill({
+          status:role === 'owner' ? 200 : 403,
+          json:role === 'owner' ? bundle : {error:'raw evidence permission required'}
+        }));
+      }};
+    const {page,context} = await fixturePage(390,'light',source);
+    try {
+      await navigate(page,'proofs');
+      const card = page.locator('.minima-record').first();
+      await card.waitFor();
+      const exportButton = card.getByRole('button',{name:'Export bundle',exact:true});
+      if (role === 'owner') {
+        await exportButton.click();
+        await page.waitForFunction(()=>window.savedEvidence.length === 1);
+        assert.deepEqual(await page.evaluate(()=>window.savedEvidence),[bundle]);
+      } else {
+        assert.equal(await exportButton.count(),0);
+        assert.equal(await page.evaluate(()=>window.savedEvidence.length),0);
+      }
+    } finally { await context.close(); }
+  }
+});

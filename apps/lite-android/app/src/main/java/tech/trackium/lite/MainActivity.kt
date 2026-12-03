@@ -43,11 +43,14 @@ class MainActivity : Activity() {
     private var workspaceForeground = false
     private var revalidateOnResume = false
     private var resumeEpoch = 0
+    private var backPending = false
+    private var workspaceUrl = TrustedOrigin.HOME
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         setTheme(if (dark) R.style.TrackiumLiteDark else R.style.TrackiumLiteTheme)
         super.onCreate(savedInstanceState)
+        workspaceUrl = TrustedOrigin.restoredWorkspace(savedInstanceState?.getString(WORKSPACE_URL))
         WebView.setWebContentsDebuggingEnabled(false)
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         val background = Color.parseColor(if (dark) "#0B1220" else "#F5F8FC")
@@ -94,7 +97,7 @@ class MainActivity : Activity() {
             frame.addView(it, 0, FrameLayout.LayoutParams(-1, -1))
         }
         view.visibility = View.INVISIBLE
-        view.loadUrl(TrustedOrigin.HOME)
+        view.loadUrl(workspaceUrl)
     }
 
     private fun newBrowser(): WebView = WebView(this).apply {
@@ -142,6 +145,10 @@ class MainActivity : Activity() {
                 }
             }
 
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                if (browser === view && TrustedOrigin.isWorkspace(url)) workspaceUrl = url
+            }
+
             override fun onPageCommitVisible(view: WebView, url: String) {
                 if (browser === view && TrustedOrigin.isWorkspace(url) && offline.visibility != View.VISIBLE) {
                     if (workspaceForeground) {
@@ -174,8 +181,13 @@ class MainActivity : Activity() {
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 showUnavailable(view)
+                if (browser === view) {
+                    resumeEpoch++
+                    backPending = false
+                    revalidateOnResume = false
+                    browser = null
+                }
                 frame.removeView(view)
-                browser = null
                 view.destroy()
                 return true
             }
@@ -186,7 +198,7 @@ class MainActivity : Activity() {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) WebViewCompat.addWebMessageListener(this, "TrackiumLiteExport", setOf(TrustedOrigin.ORIGIN)) {
             view, message, origin, mainFrame, _ ->
             if (!mainFrame || !TrustedOrigin.isMessageOrigin(origin.toString()) ||
-                browser !== view || view.visibility != View.VISIBLE ||
+                browser !== view || !workspaceForeground || view.visibility != View.VISIBLE ||
                 !TrustedOrigin.isWorkspace(view.url.orEmpty()) || exporting != null) return@addWebMessageListener
             val data = runCatching { message.data }.getOrNull() ?: return@addWebMessageListener
             val export = JsonExport.parse(data)
@@ -241,44 +253,51 @@ class MainActivity : Activity() {
     }
 
     private fun navigateBack() {
+        if (backPending) return
         val view = browser
         if (view == null || view.visibility != View.VISIBLE || !TrustedOrigin.isWorkspace(view.url.orEmpty())) {
             finish()
             return
         }
+        val epoch = resumeEpoch
+        backPending = true
         view.evaluateJavascript("""(() => {
-            const dialog = document.querySelector('#detail-dialog[open]')
-            if (dialog) { dialog.close(); return true }
-            const drawer = document.querySelector('#sidebar.open #nav-close')
-            if (drawer) { drawer.click(); return true }
-            return false
+            if (typeof window.TrackiumBack === 'function') return window.TrackiumBack();
+            const dialog = Array.from(document.querySelectorAll('dialog[open]')).pop();
+            if (dialog) { dialog.close('cancel'); return true; }
+            const fullscreen = document.querySelector('#fleet-v3[data-fullscreen="true"] #fleet-toggle-map-canvas');
+            const drawer = document.querySelector('#sidebar.open #nav-close');
+            const control = fullscreen || drawer;
+            if (control) { control.click(); return true; }
+            return false;
         })()""") { handled ->
-            if (isDestroyed || browser !== view || handled == "true") return@evaluateJavascript
-            val history = view.copyBackForwardList()
-            val prior = history.currentIndex - 1
-            if (prior >= 0 && TrustedOrigin.isWorkspace(history.getItemAtIndex(prior).url))
-                view.goBack()
-            else finish()
+            if (isDestroyed || browser !== view || epoch != resumeEpoch) return@evaluateJavascript
+            backPending = false
+            if (workspaceForeground && handled == "false") finish()
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        // Save only the allowlisted hosted route. Cookies and the authorized
+        // Workspace bootstrap establish the active account after recreation.
+        outState.putString(WORKSPACE_URL, workspaceUrl)
+        super.onSaveInstanceState(outState)
     }
 
     @Deprecated("Used on API 28–32")
     override fun onBackPressed() = navigateBack()
 
     override fun onPause() {
-        browser?.onPause()
-        CookieManager.getInstance().flush()
-        super.onPause()
-    }
-
-    override fun onStop() {
         workspaceForeground = false
         resumeEpoch++
+        backPending = false
         browser?.let { view ->
             if (view.visibility == View.VISIBLE) view.visibility = View.INVISIBLE
             if (view.visibility == View.INVISIBLE) revalidateOnResume = true
+            view.onPause()
         }
-        super.onStop()
+        CookieManager.getInstance().flush()
+        super.onPause()
     }
 
     override fun onResume() {
@@ -316,9 +335,9 @@ class MainActivity : Activity() {
             return
         }
         view.evaluateJavascript("""(() => {
-            if (typeof window.TrackiumResume !== 'function') return false;
+            if (typeof window.TrackiumResume !== 'function' || typeof window.TrackiumBack !== 'function') return false;
             window.trackiumResumeSettled = false;
-            window.TrackiumResume().then(() => { window.trackiumResumeSettled = true; });
+            window.TrackiumResume().then(result => { window.trackiumResumeSettled = result === true; });
             return true;
         })()""") { handled ->
             if (!current()) return@evaluateJavascript
@@ -336,5 +355,8 @@ class MainActivity : Activity() {
 
     private fun notify(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
-    private companion object { const val SAVE_JSON = 41 }
+    private companion object {
+        const val SAVE_JSON = 41
+        const val WORKSPACE_URL = "workspace-url"
+    }
 }
