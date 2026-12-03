@@ -133,6 +133,7 @@ export function readConfig(env = process.env) {
       lite:androidDownload(env.LITE_ANDROID_APK_URL,'trackium','lite'),
       core:androidDownload(env.CORE_ANDROID_APK_URL,'trackium-core-android','core')
     },
+    coreCompanyPairingEnabled:env.CORE_COMPANY_PAIRING_ENABLED === 'true',
     coreDeviceAccessEnabled:env.CORE_DEVICE_ACCESS_ENABLED === 'true',
     deviceActivationEnabled:env.DEVICE_ACTIVATION_ENABLED === 'true',
     integritasMode,

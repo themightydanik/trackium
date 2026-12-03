@@ -2,7 +2,7 @@ import { restrictedCargoRead, shipmentSummary, eventSummary, proofSummary, route
 import { timingSafeEqual } from 'node:crypto';
 import { ApiError, invalid, object, text, uuid } from '../telemetry/schema.js';
 import { reply, body, query } from '../telemetry/api.js';
-import { authorizeAssignmentOperation, authorizeShipmentOperations, confineFieldSession } from './authorization.js';
+import { authorizeAssignmentOperation, authorizeShipmentOperations, confineFieldSession, isCustomerSession } from './authorization.js';
 import { createAssignments } from './assignments.js';
 import { createEvidenceTimeline, parseEvidenceCursor } from './evidence-timeline.js';
 import { createShipmentCompletion, parseCompletion } from './completion.js';
@@ -20,6 +20,7 @@ export function createCargoApi({
   pool,
   accounts,
   coreDevices,
+  coreCompany,
   aovxConfigQuery,
   aovxGnssEnable,
   telemetry,
@@ -54,6 +55,16 @@ export function createCargoApi({
     try {
       const url = new URL(req.url, 'http://gateway.invalid'),
         path = url.pathname;
+      const coreRequest = req.headers['x-trackium-core-session'] !== undefined;
+      if (coreRequest) {
+        // Dedicated installation credentials can enter company workflows only.
+        // Raw tracker binding remains an operator/physical enrollment concern.
+        const logistics = /^\/v1\/(?:shipments|devices|routes|geocoding|proofs|proof-publisher|integritas|notifications|simulations|simulated-devices)(?:\/|$)/.test(path);
+        const deviceInventory = req.method === 'GET' && path === '/v1/aovx/devices';
+        const coreSession = path === '/v1/session' && ['GET','DELETE'].includes(req.method);
+        if (!coreCompany || !(logistics || deviceInventory || coreSession || path.startsWith('/v1/account/')))
+          throw new ApiError(404,'not found');
+      }
       if (path === '/internal/aovx/packets') {
         const expected = config.aovxObservationsToken;
         if (!expected) throw new ApiError(404, 'not found');
@@ -177,11 +188,15 @@ export function createCargoApi({
           throw new ApiError(403, 'native client required');
         return reply(res, 201, await native.claim((await body(req)).input));
       }
+      if (path.startsWith('/v1/core-company/')) {
+        if (!coreCompany) throw new ApiError(404,'not found');
+        return await coreCompany.route(req,res,url);
+      }
       if (path.startsWith('/v1/core-devices/')) {
         if (!coreDevices) throw new ApiError(404,'not found');
         return await coreDevices(req,res,path.slice('/v1/core-devices/'.length));
       }
-      if (accounts && path.startsWith('/v1/account/')) return await accounts.route(req, res, url);
+      if (accounts && path.startsWith('/v1/account/')) return await accounts.route(req, res, url, coreRequest ? await authenticate(req) : null);
       const identity = await authenticate(req),
         tenant = identity.tenant_id;
       confineFieldSession(identity, path, req.method);
@@ -264,7 +279,7 @@ export function createCargoApi({
       };
       if (path === '/v1/geocoding') {
         query(url, []);
-        if (identity.kind !== 'session' || identity.customer !== true ||
+        if (!isCustomerSession(identity) ||
             req.headers.authorization || !tenant || !identity.account_id ||
             !['owner','admin','dispatcher'].includes(identity.role))
           throw new ApiError(403,'Customer planning permission required');
@@ -287,7 +302,7 @@ export function createCargoApi({
       if (path === '/v1/routes/calculate') {
         if (!routing) throw new ApiError(404, 'not found');
         if (req.method !== 'POST') throw new ApiError(405, 'method not allowed');
-        if (identity.kind !== 'session' || identity.customer !== true || req.headers.authorization ||
+        if (!isCustomerSession(identity) || req.headers.authorization ||
             !tenant || !identity.account_id || !['owner', 'admin', 'dispatcher'].includes(identity.role))
           throw new ApiError(403, 'customer routing permission required');
         scope('shipments');
@@ -322,7 +337,7 @@ export function createCargoApi({
         return reply(res, 200, await pairing.approve(identity, approval[1], input.scopes));
       }
       if (path === '/v1/session') {
-        if (identity.kind !== 'session') throw new ApiError(403, 'browser session required');
+        if (identity.kind !== 'session' && identity.kind !== 'core-company') throw new ApiError(403, 'session required');
         if (req.method === 'GET')
           return reply(res, 200, {
             ...identity,
@@ -330,6 +345,10 @@ export function createCargoApi({
             ...(integritas && { integritas_proofs: true })
           });
         if (req.method === 'DELETE') {
+          if (identity.kind === 'core-company') {
+            requireEmptyRequestBody(req);
+            return reply(res,200,await coreCompany.disconnect(identity));
+          }
           if (identity.customer) {
             await pool.query('DELETE FROM customer_sessions WHERE id=$1', [identity.id]);
             accounts.clear(res);
@@ -341,7 +360,7 @@ export function createCargoApi({
         }
       }
       if (identity.demo && path.startsWith('/v1/integritas/')) {
-        if (identity.kind !== 'session' || !identity.customer || !tenant || !identity.account_id ||
+        if (!isCustomerSession(identity) || !tenant || !identity.account_id ||
             req.headers.authorization || config.integritasMode !== 'test' ||
             config.proofs?.mode !== 'disabled' ||
             config.proofs.allowMainnet !== false ||
@@ -503,7 +522,7 @@ export function createCargoApi({
       const road = /^\/v1\/shipments\/([^/]+)\/road-routes(?:\/(active|compare|[^/]+)(?:\/(approve|activate))?)?$/.exec(path);
       if (road) {
         const [, shipmentId, segment, transition] = road;
-        if (identity.kind !== 'session' || identity.customer !== true || req.headers.authorization ||
+        if (!isCustomerSession(identity) || req.headers.authorization ||
             !tenant || !identity.account_id)
           throw new ApiError(403, 'customer routing permission required');
         const keys = [tenant, uuid(shipmentId)];
@@ -548,7 +567,7 @@ export function createCargoApi({
         const [, id, action] = workspace;
         scope('shipments');
         const roles = action === 'delete' ? ['owner','admin'] : ['owner','admin','dispatcher'];
-        if (identity.kind !== 'session' || !identity.customer || !identity.account_id ||
+        if (!isCustomerSession(identity) || !identity.account_id ||
             req.headers.authorization || !roles.includes(identity.role))
           throw new ApiError(403,'customer shipment management permission required');
         return reply(res,200,await shipments.workspace(tenant,identity.account_id,uuid(id),action,(await body(req)).input));

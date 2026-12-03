@@ -1219,7 +1219,8 @@
     if (page === 'settings' && state.session.customer)
       body = '<div class="settings-workbench"><section aria-label="Appearance">' + TrackiumAppearance.form() +
         '</section>' + (d.notifications ? '<section aria-label="Notifications">' + notificationPanel(d.notifications) +
-          '</section>' : '') + '</div>';
+          '</section>' : '') + (state.session.core_company_pairing
+            ? '<section id="core-company-pairing" class="panel" aria-label="Connected Core devices"></section>' : '') + '</div>';
     if (page === 'settings' && !state.session.customer) {
       const original = old().querySelector('section.settings-panel');
       const appearance = root.TrackiumAppearance.form();

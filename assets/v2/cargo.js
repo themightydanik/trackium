@@ -1030,7 +1030,7 @@
         candidate.nodeValue = next.nodeValue;
         continue;
       }
-      if (candidate.matches('#workspace-map, #customer-status, #activation-status')) continue;
+      if (candidate.matches('#workspace-map, #customer-status, #activation-status, #core-company-pairing')) continue;
       const preserve = name => name === 'open' && candidate.tagName === 'DETAILS' ||
         candidate.hasAttribute('data-ui-busy') && ['disabled','data-ui-busy'].includes(name) ||
         ['value','checked','selected'].includes(name) && candidate.matches('input, textarea, option');
@@ -1083,11 +1083,12 @@
           ['Company', extra.content.querySelector('.customer-access h2')],
           ['Access', extra.content.querySelector('#company-members summary')],
           ['Applications', extra.content.querySelectorAll('.customer-access h2')[1]],
+          ['Core devices', template.content.querySelector('#core-company-pairing')],
           ['Appearance', template.content.querySelector('[aria-label="Appearance"] h2')],
           ['Notifications', template.content.querySelector('[aria-label="Notifications"] h2')]
         ]) {
           if (!section) continue;
-          section.id = 'mobile-settings-' + label.toLowerCase();
+          if (label !== 'Core devices') section.id = 'mobile-settings-' + label.toLowerCase();
           section.tabIndex = -1;
           const button = document.createElement('button');
           button.className = 'button secondary';
@@ -1140,6 +1141,11 @@
     } else return false;
     return true;
   };
+
+  function mountCoreCompany(session) {
+    TrackiumCoreCompany.mount($('#core-company-pairing'), session,
+      (operation, input) => server.customerAction('core-company-' + operation, input));
+  }
 
   function render(snapshot = false) {
     const current = page();
@@ -1221,6 +1227,7 @@
     const sameContext = renderedIdentity === identity && renderedPage === current;
     if (snapshot && lite && sameContext && server.state.connected && !state.demo && $('#main .page-heading')) {
       reconcile($('#main'), authenticatedMarkup(current).content);
+      mountCoreCompany(session);
       TrackiumComponents.mountMap(server.state.data, current, mapFleet);
       updateGatewayStatus();
       return;
@@ -1359,7 +1366,12 @@
     if (server.state.enabled && !state.demo) {
       const membersOpen = $('#company-members')?.open;
       if (server.state.connected) {
-        $('#main').replaceChildren(authenticatedMarkup(current).content);
+        const content = authenticatedMarkup(current).content;
+        const pairingPanel = content.querySelector('#core-company-pairing');
+        const previousPanel = sameContext && $('#core-company-pairing');
+        if (pairingPanel && previousPanel) pairingPanel.replaceWith(previousPanel);
+        $('#main').replaceChildren(content);
+        mountCoreCompany(session);
       } else {
         $('#main').innerHTML = TrackiumComponents.connection(server.state) +
           (server.state.phase === 'checking' ? '' : TrackiumServerView.pairing(server.state)) +

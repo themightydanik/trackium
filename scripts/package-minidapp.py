@@ -22,6 +22,7 @@ FILES = (
     'assets/v2/brand/site.webmanifest',
     'assets/v2/cargo.css',
     'assets/v2/cargo.js',
+    'assets/v2/core-company-ui.js',
     'assets/v2/demo-data.js',
     'assets/v2/design-tokens.css',
     'assets/v2/lite-design-system.css',

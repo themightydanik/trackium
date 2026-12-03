@@ -4320,3 +4320,42 @@ html[data-tc-theme=dark] .fleet-map-workspace { --planner-route: #d2a9ff; }
 .lite-workspace .event-register .section-title { margin-block-end: .45rem; }
 .lite-workspace .event-register p { margin-block: .35rem; }
 .lite-workspace .event-register .form-actions { margin-block-start: .65rem; gap: .5rem; }
+
+#core-company-pairing {
+  display: grid;
+  align-content: start;
+  gap: .75rem;
+  padding: clamp(1rem, 2vw, 1.5rem);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#core-company-pairing > .form-actions,
+.core-company-device .form-actions { margin: 0; }
+#core-company-pairing h2,
+#core-company-pairing h3,
+#core-company-pairing p { margin: 0; }
+#core-company-pairing [role="status"]:empty,
+.core-company-invitation:empty { display: none; }
+.core-company-invitation,
+.core-company-connections,
+.core-company-device {
+  display: grid;
+  gap: .5rem;
+  min-width: 0;
+}
+.core-company-invitation img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.core-company-device {
+  padding: .875rem;
+  border: 1px solid var(--tc-outline-subtle);
+  border-radius: .75rem;
+  background: var(--visual-elevated);
+}
+.core-company-fingerprint code {
+  display: block;
+  margin-block: .2rem;
+  font-size: .8rem;
+}
