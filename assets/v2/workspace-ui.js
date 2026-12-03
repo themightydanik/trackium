@@ -138,7 +138,7 @@
       ] : []),
       ...(position
       ? [
-          [position.trust === 'synthetic' ? 'Synthetic position time' : isLite() ? 'Last known GNSS fix (UTC)' : 'Last known fix (UTC)', position.occurred_at],
+          [position.trust === 'synthetic' ? 'Synthetic position time' : radio ? 'Last known GNSS fix (UTC)' : 'Last known fix (UTC)', position.occurred_at],
           ...(position.received_at ? [['Gateway received', position.received_at]] : []),
           ['Latitude', position.gps.latitude],
           ['Longitude', position.gps.longitude],
