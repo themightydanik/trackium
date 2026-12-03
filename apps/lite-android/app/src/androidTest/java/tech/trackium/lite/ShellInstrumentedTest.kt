@@ -2,6 +2,7 @@ package tech.trackium.lite
 
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -92,6 +93,12 @@ class ShellInstrumentedTest {
                 overlay.getChildAt(2).performClick()
             }
             awaitOffline(expectBrowser = true)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            for (attempt in 0 until 40) {
+                if (scenario.state == Lifecycle.State.DESTROYED) return
+                Thread.sleep(250)
+            }
+            fail("System Back did not finish the offline root")
         }
     }
 }
