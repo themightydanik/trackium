@@ -212,7 +212,8 @@
           !nativeWorkspace && session.integritas_proofs ? request('/v1/integritas/proofs') : null
         ]);
         const current = () => version === generation && serial === refreshSerial;
-        const pinnedId = route === 'map' && (revealedShipment || fleetSelection());
+        const pinnedId = route === 'map' ? (revealedShipment || fleetSelection()) :
+          route === 'events' && session.customer && sessionScope(session) === sessionScope(state.session) ? fleetSelection() : null;
         async function readShipment(id) {
           try {
             return await request('/v1/shipments/' + encodeURIComponent(id));

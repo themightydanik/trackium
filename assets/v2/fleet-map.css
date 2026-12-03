@@ -450,3 +450,36 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
     display: none;
   }
 }
+
+.shipment-investigation {
+  margin-block: .65rem;
+}
+.shipment-event-scope {
+  border-inline-start: 3px solid var(--tc-accent);
+  background: var(--tc-surface-raised);
+  padding: .65rem;
+  margin-block: .75rem;
+  overflow-wrap: anywhere;
+}
+.shipment-event-scope p { margin-block-start: 0; }
+.shipment-checkpoints [data-checkpoint-entry] { scroll-margin-block: 6rem; }
+@media (max-width: 480px) {
+  .lite-workspace :is(.shipment-investigation,.shipment-event-scope,.event-register,[data-device-lab])
+    .form-actions > .button,
+  .lite-workspace .shipment-investigation > .button {
+    min-block-size: 44px;
+    white-space: normal;
+  }
+  .lite-workspace .event-register .form-actions > .button { flex: 1 1 9rem; }
+  .lite-workspace #detail-dialog .dialog-close {
+    position: sticky;
+    inset-block-start: 0;
+    float: inline-end;
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+  .lite-workspace #detail-dialog [data-device-lab] input[type="datetime-local"] {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+}

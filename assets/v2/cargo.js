@@ -1491,8 +1491,8 @@
   });
   syncMenu();
   const transitioning = new Set();
-  function openFleet(entry, timeline = false, origin = null) {
-    const intent = { entry, timeline, origin, scope:server.sessionScope() };
+  function openFleet(entry, timeline = false, origin = null, checkpoint = null) {
+    const intent = { entry, timeline, origin, checkpoint, scope:server.sessionScope() };
     if (page() === 'map') void resolveFleetEntry(intent);
     else {
       fleetEntry = intent;
@@ -1535,7 +1535,12 @@
       $('#fleet-evidence-heading')?.focus();
     } else {
       if (!sameShipment) TrackiumComponents.focusShipment(intent.entry);
-      $('#fleet-inspector-heading')?.focus({preventScroll:!mobileNavigation.matches});
+      const checkpoint = intent.checkpoint && [...document.querySelectorAll('#fleet-inspector [data-checkpoint-entry]')]
+        .find(row => row.dataset.checkpointEntry === intent.checkpoint);
+      if (checkpoint) {
+        checkpoint.closest('details').open = true;
+        checkpoint.focus();
+      } else $('#fleet-inspector-heading')?.focus({preventScroll:!mobileNavigation.matches});
     }
   }
   async function changeShipmentStatus(id,status,confirmed = false) {
@@ -1713,8 +1718,21 @@
           openFleet(id,true,investigationPage);
           return;
         }
+        if (lite && serverAction === 'shipment-events' && page() === 'map' &&
+            serverViews.map?.shipment === id) {
+          const view = (serverViews.events ||= {});
+          Object.assign(view,{eventShipment:id,query:'',filter:'all',sort:'event_time',order:'desc',scroll:0});
+          location.hash = 'events';
+          return;
+        }
+        if (lite && serverAction === 'all-shipment-events' && page() === 'events') {
+          delete serverViews.events.eventShipment;
+          render(true);
+          $('#server-search')?.focus();
+          return;
+        }
         if (lite && ['map-entry','create-on-map'].includes(serverAction)) {
-          openFleet(serverAction === 'map-entry' ? id : 'new',false,investigationPage);
+          openFleet(serverAction === 'map-entry' ? id : 'new',false,investigationPage,target.dataset.checkpointTarget);
           return;
         }
         if (lite && serverAction.startsWith('transition:')) {
