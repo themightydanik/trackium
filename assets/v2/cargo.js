@@ -1606,6 +1606,8 @@
       if (view.fleetSection === 'inspector') view.fleetInspector = true;
       if (view.fleetSection !== 'map' && planner.draft?.pick != null) planner.draft.pick = null;
       render(true);
+      window.scrollTo(0, 0);
+      document.getElementById(target.id)?.focus({preventScroll:true});
       return;
     }
     if (target?.dataset.fleetPanel && page() === 'map' && $('#fleet-v3')) {

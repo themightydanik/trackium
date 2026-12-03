@@ -816,7 +816,7 @@
           ? esc([source,Date.now() - observedAt > 15 * 60000 ? 'Stale' : 'Recent'].join(' · ')) +
             '<br><time datetime="' + esc(observation.occurred_at) + '">' + date(observation.occurred_at) + '</time>'
           : 'No timestamped location observation') + '</dd></div>' : '') + '</dl>' : '';
-    const mobileSwitch = (key,title,id) => '<button type="button" class="button secondary" data-fleet-section="' + key +
+    const mobileSwitch = (key,title,id) => '<button type="button" class="button secondary" id="fleet-section-' + key + '" data-fleet-section="' + key +
       '" aria-controls="' + id + '" aria-pressed="' + (section === key) + '">' + title + '</button>';
     return '<div class="fleet-map-workspace fleet-v3" id="fleet-v3"' +
       ' data-explorer="' + (view.fleetExplorer ?? 'auto') + '" data-inspector="' + (view.fleetInspector ?? 'auto') +

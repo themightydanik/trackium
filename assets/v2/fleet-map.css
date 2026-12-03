@@ -389,15 +389,39 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
   .fleet-v3 .fleet-command > .fleet-toggle,
   .fleet-v3 .fleet-sheet-toggle { display: none; }
   .fleet-section-switch {
-    display: flex;
-    gap: .3rem;
-    flex-wrap: wrap;
-    inline-size: 100%;
+    position: fixed;
+    inset-inline: 0;
+    inset-block-end: 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--tc-space-8);
+    padding: 8px max(8px, env(safe-area-inset-right, 0px))
+      calc(8px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+    background: var(--tc-surface-raised);
+    border-block-start: 1px solid var(--tc-outline-subtle);
+    box-shadow: 0 -.25rem .65rem color-mix(in srgb, var(--tc-text-primary) 8%, transparent);
+  }
+  .lite-workspace .fleet-v3:not([data-fullscreen="true"]) {
+    padding-block-end: calc(max(4.5rem, 64px) + env(safe-area-inset-bottom, 0px));
+  }
+  .fleet-v3[data-fullscreen="true"] .fleet-section-switch { display: none; }
+  .fleet-v3 .fleet-section-switch .button {
+    min-block-size: 44px;
+    min-inline-size: 0;
+    padding-inline: .2rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .fleet-v3 .fleet-section-switch button[aria-pressed="true"] {
     background: var(--lite-accent-wash);
     color: var(--tc-accent);
+    border-color: currentColor;
     font-weight: var(--tc-weight-headline);
+  }
+  .fleet-v3 .fleet-manifest-list { max-block-size: none; overflow: visible; }
+  .lite-workspace .fleet-v3:not([data-fullscreen="true"]) .ux-geo {
+    height: clamp(280px, 55dvh, 600px);
   }
   .fleet-selection-caption { display: block; margin: 0; flex-basis: 100%; overflow-wrap: anywhere; }
   .lite-workspace .fleet-v3[data-workspace-section] > :is(.fleet-manifest,.fleet-context,.fleet-directory) { display: none; }
@@ -421,6 +445,7 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
 }
 .fleet-v3 .fleet-context-actions .button { white-space: normal; }
 @media (max-width: 480px) {
+  .fleet-v3[data-workspace-section="map"] .fleet-selection-caption,
   .fleet-v3[data-workspace-section="inspector"] .fleet-command > :is(.fleet-selection-caption,[data-planner="new"]) {
     display: none;
   }
