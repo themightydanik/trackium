@@ -1,3 +1,4 @@
+import { manageCoreCompany, coreCompanyOrigin } from './core-company-pairing.js';
 import qrcode from 'qrcode-generator';
 import { manageCoreDeviceAccess } from './core-device-access.js';
 import { randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
@@ -84,6 +85,7 @@ export function createAccounts(pool, config, pairing, telemetry, mail) {
     if (result.demo) delete result.email;
     return { ...result, csrf: csrf(raw), kind: 'session', customer: true,
       scopes: customerScopes(result.role),
+      core_company_pairing: config.coreCompanyPairingEnabled === true && !result.demo && result.role === 'owner',
       core_device_access: config.coreDeviceAccessEnabled === true && (!demoMode || result.pilot) && result.role === 'owner',
       device_activation: config.deviceActivationEnabled === true && !demoMode && result.role === 'owner',
       simulation_enabled: false };
@@ -131,6 +133,17 @@ export function createAccounts(pool, config, pairing, telemetry, mail) {
       if (!['session','switch','login','register','recover','verify','reset','accept'].includes(action) &&
           isFieldRole((await session(req, write))?.role))
         throw new ApiError(404, 'Account operation not found');
+      const companyPairing = /^core-company-(create|list|cancel|approve|reject|revoke)$/.exec(action);
+      if (write && companyPairing) {
+        if (!config.coreCompanyPairingEnabled || demoMode) throw new ApiError(404,'Account operation not found');
+        const identity = await authenticated(req,true);
+        if (identity.role !== 'owner' || req.headers.authorization) throw new ApiError(403,'Company owner required');
+        const operation = companyPairing[1];
+        await takeCustomerRate(pool,'core-company:owner:' + identity.account_id,30);
+        const {input} = await body(req,4096);
+        const result = await manageCoreCompany(pool,coreCompanyOrigin(config.publicOrigin),identity,operation,input);
+        return reply(res,operation === 'create' ? 201 : 200,result);
+      }
       if (write && action === 'aovx-enroll') {
         const identity = await authenticated(req, true);
         manager(identity);

@@ -20,6 +20,7 @@ export function createCargoApi({
   pool,
   accounts,
   coreDevices,
+  coreCompany,
   aovxConfigQuery,
   aovxGnssEnable,
   telemetry,
@@ -176,6 +177,10 @@ export function createCargoApi({
         if (req.headers.origin || req.headers.cookie)
           throw new ApiError(403, 'native client required');
         return reply(res, 201, await native.claim((await body(req)).input));
+      }
+      if (path.startsWith('/v1/core-company/')) {
+        if (!coreCompany) throw new ApiError(404,'not found');
+        return await coreCompany(req,res,url);
       }
       if (path.startsWith('/v1/core-devices/')) {
         if (!coreDevices) throw new ApiError(404,'not found');

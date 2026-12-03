@@ -1,6 +1,7 @@
 import { transaction } from './shared.js';
 import { createCoreDeviceAccess } from './core-device-access.js';
 import { createCustomerMail, startCustomerMail } from './customer-mail.js';
+import { createCoreCompanyPairing } from './core-company-pairing.js';
 import { createAccounts } from './accounts.js';
 import { createNativeSessions } from './native-session.js';
 import { createIntegritas, startIntegritasWorker } from '../proofs/integritas.js';
@@ -35,6 +36,8 @@ export function createRuntime(
   const routing = createRouting(config.routing, pool, logger);
   const shipments = createShipmentService(pool);
   const telemetry = createTelemetryService(pool, { onEvent: shipments.onTelemetry });
+  const coreCompany = config.coreCompanyPairingEnabled
+    ? createCoreCompanyPairing(pool, config, shipments) : null;
   const simulator = createSimulator(pool, shipments, { enabled: config.simulatorEnabled });
   const pairing = createPairing(pool, config);
   const mail = config.customerMail ? createCustomerMail(pool, config.customerMail, accountMailFetch) : null;
@@ -134,6 +137,7 @@ export function createRuntime(
     requestHandler: createCargoApi({
       pool,
       accounts,
+      coreCompany,
       coreDevices: config.coreDeviceAccessEnabled ? createCoreDeviceAccess(pool,config,telemetry,routing,
         radioHistory) : null,
       aovxConfigQuery,

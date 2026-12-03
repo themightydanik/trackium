@@ -1,4 +1,4 @@
-import { createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { ApiError, object, uuid } from '../telemetry/schema.js';
 import { body, reply } from '../telemetry/api.js';
 import { parseCalculation, routeError } from '../routing/contract.js';
@@ -6,28 +6,8 @@ import { claimInventory, requireCurrentOwner } from './device-activation.js';
 import { takeCustomerRate } from './customer-rate.js';
 import { hash, transaction } from './shared.js';
 
-const denied = () => new ApiError(401, 'Core installation authorization failed');
-const windowMs = 90_000;
+import { denied, readCoreEnvelope } from './core-envelope.js';
 const operations = new Set(['claim', 'devices', 'observations', 'calculate', 'connect']);
-
-function readEnvelope(input, operation, audience) {
-  object(input, ['public_key', 'nonce', 'timestamp', 'payload', 'signature']);
-  const { public_key, nonce, timestamp, payload, signature } = input;
-  if (typeof public_key !== 'string' || !/^[A-Za-z0-9_-]{120,124}$/.test(public_key) ||
-      typeof signature !== 'string' || !/^[A-Za-z0-9_-]{80,100}$/.test(signature) ||
-      typeof payload !== 'string' || !Number.isSafeInteger(timestamp) ||
-      Math.abs(Date.now() - timestamp) > windowMs) throw denied();
-  uuid(nonce);
-  try {
-    const key = createPublicKey({key:Buffer.from(public_key,'base64url'),type:'spki',format:'der'});
-    const canonical = key.export({type:'spki',format:'der'});
-    if (canonical.toString('base64url') !== public_key || key.asymmetricKeyType !== 'ec' ||
-        key.asymmetricKeyDetails.namedCurve !== 'prime256v1' ||
-        !verify('sha256',Buffer.from(['trackium-core-device-v1', audience, operation, nonce, timestamp, hash(payload)].join('\n')),
-          key,Buffer.from(signature,'base64url'))) throw denied();
-    return { keyHash:hash(canonical), nonce, input:JSON.parse(payload) };
-  } catch { throw denied(); }
-}
 
 export function manageCoreDeviceAccess(pool, identity, operation, input) {
   object(input,operation === 'issue' ? ['device_id','permission'] :
@@ -109,7 +89,7 @@ export function createCoreDeviceAccess(pool, config, telemetry, routing, radioHi
       await pool.query("DELETE FROM customer_rate_buckets WHERE window_at<now()-interval '5 minutes'");
       await pool.query('DELETE FROM core_device_request_nonces WHERE expires_at<=now()');
     }
-    const { keyHash, nonce, input } = readEnvelope((await body(req,8192)).input,operation,audience);
+    const { keyHash, nonce, input } = readCoreEnvelope((await body(req,8192)).input,operation,audience);
     await takeCustomerRate(pool,'core-device:' + keyHash,20);
     const used = await pool.query(`INSERT INTO core_device_request_nonces(key_sha256,nonce,expires_at)
       VALUES ($1,$2,now()+interval '4 minutes') ON CONFLICT DO NOTHING`,[keyHash,nonce]);
