@@ -746,3 +746,18 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
   }
   .lite-workspace .ux-filter[data-filters-open="false"] > small { display: none; }
 }
+
+@media (max-width: 650px) {
+  .lite-workspace .ux-device-table .fleet-reading {
+    grid-template-columns: minmax(0,1fr);
+    padding-block: .4rem;
+  }
+  .lite-workspace .ux-device-table td {
+    gap: .4rem;
+  }
+  .lite-workspace .ux-device-table td:first-child {
+    grid-template-columns: minmax(0,1fr);
+  }
+  .lite-workspace .ux-device-table td:first-child::before { content: none; }
+  .lite-workspace .ux-device-table td:first-child .cell-note { grid-column: 1; }
+}

@@ -223,6 +223,11 @@ test('Phone registers expose focused filters and preserve a selected shipment ac
         ['events','Event history'],['proofs','Proof records'],['devices','Devices'],['settings','Company settings']]) {
         await navigate(page,route,heading);
         await overflow();
+        if (route === 'devices') {
+          const reading = page.locator('.ux-device-table .fleet-reading').first();
+          await reading.waitFor();
+          assert.match(await reading.evaluate(cell => getComputedStyle(cell).gridTemplateColumns), /^\d+(?:\.\d+)?px$/);
+        }
         if (['shipments','events','proofs','devices'].includes(route)) {
           const filters = page.getByRole('button',{name:/^Filters & sort/});
           await filters.press('Enter');
