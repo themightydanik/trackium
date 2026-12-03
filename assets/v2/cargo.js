@@ -988,6 +988,7 @@
     const label = phase === 'offline' ? 'Offline' : phase === 'reconnecting' ? 'Reconnecting' :
       phase === 'unavailable' ? 'Gateway unavailable' : phase === 'expired' ? 'Session expired' :
       !connected ? 'Signed out' : stale ? 'Stale snapshot' : loading ? 'Checking Gateway' : 'Gateway snapshot';
+    status.closest('.lite-session-status').dataset.attention = String(!connected || Boolean(stale) || loading);
     if (status.textContent !== label) status.textContent = label;
     const freshness = $('#dispatch-freshness');
     if (freshness) {
@@ -1055,9 +1056,32 @@
     const extra = document.createElement('template');
     if (account && current === 'devices' && customerScreen !== 'pairing')
       extra.innerHTML = TrackiumCustomer.deviceActivation(account) + TrackiumCustomer.aovxEnrollment(account);
-    if (account && current === 'settings')
+    if (account && current === 'settings') {
       extra.innerHTML = TrackiumCustomer.company(account,
         companyMembersTenant === account.tenant_id ? companyMembers : null) + TrackiumCustomer.applications(account);
+      if (lite) {
+        const shortcuts = document.createElement('nav');
+        shortcuts.className = 'mobile-settings-sections';
+        shortcuts.setAttribute('aria-label', 'Settings sections');
+        for (const [label, section] of [
+          ['Company', extra.content.querySelector('.customer-access h2')],
+          ['Applications', extra.content.querySelectorAll('.customer-access h2')[1]],
+          ['Appearance', template.content.querySelector('[aria-label="Appearance"] h2')],
+          ['Notifications', template.content.querySelector('[aria-label="Notifications"] h2')]
+        ]) {
+          if (!section) continue;
+          section.id = 'mobile-settings-' + label.toLowerCase();
+          section.tabIndex = -1;
+          const button = document.createElement('button');
+          button.className = 'button secondary';
+          button.type = 'button';
+          button.dataset.settingsJump = section.id;
+          button.textContent = label;
+          shortcuts.append(button);
+        }
+        extra.content.prepend(shortcuts);
+      }
+    }
     heading.after(extra.content);
     return template;
   }
@@ -1637,6 +1661,11 @@
     }
     if (target?.dataset.planner && page() === 'map' && TrackiumRoutePlanner.allowed(server.state.session)) {
       handlePlanner(target);
+      return;
+    }
+    if (target?.dataset.inspectorJump || target?.dataset.settingsJump) {
+      const heading = document.getElementById(target.dataset.inspectorJump || target.dataset.settingsJump);
+      if (heading?.closest(target.dataset.inspectorJump ? '#fleet-inspector' : '#main')) heading.focus();
       return;
     }
     if (target?.dataset.inspectorNext) {

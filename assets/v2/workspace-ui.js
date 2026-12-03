@@ -361,7 +361,7 @@
     return '<article class="panel server-content server-shipment shipment-registry-record" data-view-key="shipment:' +
       esc(shipment.id) + '"><div class="server-shipment-heading"><span class="ops-glyph">' + glyph('shipments') +
       '</span><h2>' + esc(shipment.name) + '</h2>' + badge(shipment.status) +
-      (shipment.archived_at ? badge('Archived') : '') + '</div><p>' + esc(device?.registry.label || 'Device outside this page') +
+      (shipment.archived_at ? badge('Archived') : '') + '</div><p>' + esc(device?.registry.label || (shipment.device_id ? 'Assigned device · details unavailable' : 'No device assigned')) +
       '</p>' + (stops.length ? '<p>' + esc(stops[0].name) + ' → ' + esc(stops.at(-1).name) + '</p>' : '') +
       '<p><small>' + (shipment.created_at ? 'Created ' + date(shipment.created_at) : '') +
       (shipment.updated_at ? ' · Updated ' + date(shipment.updated_at) : '') + '</small></p>' +
@@ -383,7 +383,7 @@
       badge(s.status) + (s.archived_at ? badge('Archived') : '') +
       provenanceBadge(s.source_trust) +
       '</div><p>' +
-      '<span class="freight-device">' + glyph('devices') + esc(device?.registry.label || s.device_id) + '</span>' +
+      '<span class="freight-device">' + glyph('devices') + esc(device?.registry.label || (lite ? (s.device_id ? 'Assigned device · details unavailable' : 'No device assigned') : s.device_id)) + '</span>' +
       '</p>' + issues.map(issue => '<p class="ops-alert">' + esc(issue) + '</p>').join('') +
       (lite ? '</div><div class="freight-checkpoints">' : '') +
       (stops.length ? '<label class="ops-progress">Checkpoint progress · ' + visited + ' / ' + stops.length +
@@ -667,8 +667,15 @@
           '</div>' + (shipment ? action('Open on Fleet Map','map-entry',shipment.id) : '') + '</li>';
       }).join('') + '</ol>' : '<p>No Cargo events loaded in this snapshot.</p>') +
       '<a class="text-link" href="#events">Open Events</a>', 'dispatch-activity');
+    const recentlyChanged = shipments.filter(shipment => timestamp(shipment.updated_at))
+      .sort((a,b) => timestamp(b.updated_at) - timestamp(a.updated_at) || byId(a,b)).slice(0,3);
+    const changed = recentlyChanged.length ? panel('Recently changed shipments',
+      recentlyChanged.map(shipment => '<article class="dispatch-record"><h3>' + esc(shipment.name) +
+        '</h3><time datetime="' + esc(shipment.updated_at) + '">' + date(shipment.updated_at) +
+        '</time>' + action('Open on Fleet Map','map-entry',shipment.id) + '</article>').join(''),
+      'mobile-dispatch-changes') : '';
     return '<div class="dispatch-overview">' + scope + '<div class="dispatch-stage">' + board + activity +
-      '</div><nav class="dispatch-links" aria-label="Dispatch workspace">' +
+      '</div>' + changed + '<nav class="dispatch-links" aria-label="Dispatch workspace">' +
       '<a class="button secondary" href="#map">Open Fleet Map</a>' +
       '<a class="button secondary" href="#shipments">Browse Shipments</a></nav></div>';
   }
@@ -868,12 +875,16 @@
         '<h3 id="fleet-next-heading">Next action</h3><button type="button" class="button primary" data-inspector-next="' +
         esc(next.id) + '">' + esc(next.label) + '</button></section>' : stale
           ? '<p role="status">Activity and completion are out of sync. Refresh completion to see the next action.</p>' : '') +
+      '<div class="mobile-inspector-sections" role="group" aria-label="Shipment sections">' +
+        '<button class="button secondary" type="button" data-inspector-jump="fleet-route-heading">Route</button>' +
+        (view.operations ? '<button class="button secondary" type="button" data-inspector-jump="fleet-issues-heading">Operations</button>' : '') +
+        '<button class="button secondary" type="button" data-inspector-jump="fleet-history-heading">History</button></div>' +
       '<div class="fleet-context-actions shipment-investigation">' +
         action('Shipment events','shipment-events',selected.id) +
         (linked ? action('Assigned device details','view-device',linked.registry.id) : '') + '</div>' +
       (!observation && !radio ?
         '<p class="shipment-observation-note">No eligible location in this snapshot. Checkpoint reports are separate from device observations.</p>' : '') +
-      '<section class="inspector-section" data-view-key="inspector-route" aria-labelledby="fleet-route-heading"><h3 id="fleet-route-heading">Route and checkpoints</h3>' +
+      '<section class="inspector-section" data-view-key="inspector-route" aria-labelledby="fleet-route-heading"><h3 id="fleet-route-heading" tabindex="-1">Route and checkpoints</h3>' +
       '<div class="fleet-context-actions">' +
         (!selected.archived_at && planner.allowed(state.session) ?
           '<button type="button" class="button" data-planner="' +
@@ -888,9 +899,9 @@
         ? shipmentDisclosure('Route editing options','<button type="button" class="button secondary" data-planner="blank">Start blank route</button>') : '') +
       routeHistory + '</section>' +
       (view.operations ? '<section class="inspector-section" data-view-key="inspector-issues" aria-labelledby="fleet-issues-heading">' +
-        '<h3 id="fleet-issues-heading">Issues and completion</h3>' + (activity.panel || '') +
+        '<h3 id="fleet-issues-heading" tabindex="-1">Issues and completion</h3>' + (activity.panel || '') +
         operations.completionPanel(view.operations) + '</section>' : '') +
-      '<section class="inspector-section" data-view-key="inspector-history" aria-labelledby="fleet-history-heading"><h3 id="fleet-history-heading">History and details</h3>' +
+      '<section class="inspector-section" data-view-key="inspector-history" aria-labelledby="fleet-history-heading"><h3 id="fleet-history-heading" tabindex="-1">History and details</h3>' +
       (view.investigationOrigin ? '<p><a class="button secondary" href="#' + view.investigationOrigin +
         '">Return to ' + (view.investigationOrigin === 'events' ? 'Events' : 'Proofs') + '</a></p>' : '') +
       root.TrackiumEvidenceTimeline.render(view.evidence) + (activity.history || '') +
@@ -1102,6 +1113,8 @@
           (rows.length ? '<ol class="ux-timeline event-register">' + rows.map(e => {
             const checkpoint = isLite() && eventCheckpoint(e,d.shipments.find(s=>s.id===e.shipment_id),state.session);
             return '<li data-view-key="event:' + esc(e.id) + '" class="' + (isAlert(e) ? 'ops-event-alert' : 'ops-event') +
+            (isLite() && e.event_type === 'telemetry_recorded' ? ' evidence-event-observation' :
+              isLite() && e.event_type === 'operational_status_changed' ? ' evidence-event-decision' : '') +
             '"><span class="ops-glyph">' + glyph('events') + '</span><div class="section-title"><h3>' +
             esc(eventName(e)) + '</h3>' + (isLite() ? badge(evidenceEventProvenance(e)) : provenanceBadge(e.source_trust)) +
             '</div>' + (isLite() ? shipmentAssociation(e) :

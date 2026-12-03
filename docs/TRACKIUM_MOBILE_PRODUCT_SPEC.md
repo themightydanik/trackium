@@ -36,3 +36,34 @@ Company + workspace menu (existing router)
 Keep the existing route and drawer as global navigation. Fleet’s three controls are local to one route. Use compact surfaces, visible focus and 44 px interactive targets on phones; preserve system insets and avoid horizontal overflow at 320–430 px and phone landscape. Existing desktop ordering and technical fields remain accessible. Scope changes clear private selection and investigation state. For phone layout comparisons use real Chromium at 360 × 800, 390 × 844 and 1440 px, with light and dark examples. Android emulator evidence may establish shell behavior only; physical acceptance is separate.
 
 Implementation references: [A7.3 information architecture](TRACKIUM_A7_3_0_WORKSPACE_INFORMATION_ARCHITECTURE.md), [Inspector](TRACKIUM_A7_3_2_INSPECTOR_WORKSPACE.md), [Overview](TRACKIUM_A7_3_3_DISPATCH_OVERVIEW.md), [Investigation](TRACKIUM_A7_3_4_INVESTIGATION.md), [A9.2 phone workflows](TRACKIUM_A9_2B_MOBILE_OPERATIONS.md), [Android lifecycle](TRACKIUM_A9_2C_LITE_LIFECYCLE.md), [operations](TRACKIUM_A7_1B_OPERATIONAL_COMMANDS.md) and [completion](TRACKIUM_A7_1C_2A_COMPLETION.md).
+
+## Implementation and review evidence
+
+- On phones, the current navigation opens as a bottom sheet with the active destination, company context and a keyboard-accessible close control. Fleet retains its existing Explorer, Map and Inspector dock, hash routes and Android Back handling.
+- Inspector shortcuts focus the existing Route, Operations and History headings. The recommendation and route controls still use their existing authorization and confirmation flows. Shipment-to-Events navigation and Device dialogs use the same selection.
+- Overview places the Cargo attention list and recent activity before metrics on phones. Recently changed shipments use up to three valid `updated_at` values from the already loaded shipment page, ordered by timestamp and then shipment ID. Pending decisions and exception review stay in the selected Inspector, since the snapshot provides no company-wide operational queue.
+- The registry emphasizes Open on Fleet Map, with assigned-device availability shown in plain language. Events distinguish observation and decision rows as well as alerts and preserve explicit Shipment links. Proof verification and export keep their existing permissions and workflows. Device diagnostics retain separate radio and GNSS facts, accuracy and timestamps. Settings shortcuts focus the existing company, applications, appearance and available notification sections.
+- These changes use the existing hosted WebView. Android shell behavior, Gateway contracts, B3 and Cargo transitions, telemetry, proof policy and feature defaults are inherited from the baseline. Deploying the web revision is a separate release action.
+
+### Chromium gallery
+
+Captured against the same synthetic Dispatcher fixture at the baseline and the implementation. The browser used the bundled fallback basemap.
+
+| View | 360 × 800 light | 390 × 844 dark | 1440 px light |
+| --- | --- | --- | --- |
+| Fleet Map | [Before](screenshots/mobile-product/before/360-light-map.png) · [After](screenshots/mobile-product/after/360-light-map.png) | [Before](screenshots/mobile-product/before/390-dark-map.png) · [After](screenshots/mobile-product/after/390-dark-map.png) | [Before](screenshots/mobile-product/before/1440-light-map.png) · [After](screenshots/mobile-product/after/1440-light-map.png) |
+| Inspector | [Before](screenshots/mobile-product/before/360-light-inspector.png) · [After](screenshots/mobile-product/after/360-light-inspector.png) | [Before](screenshots/mobile-product/before/390-dark-inspector.png) · [After](screenshots/mobile-product/after/390-dark-inspector.png) | [Before](screenshots/mobile-product/before/1440-light-inspector.png) · [After](screenshots/mobile-product/after/1440-light-inspector.png) |
+| Overview | [Before](screenshots/mobile-product/before/360-light-overview.png) · [After](screenshots/mobile-product/after/360-light-overview.png) | [Before](screenshots/mobile-product/before/390-dark-overview.png) · [After](screenshots/mobile-product/after/390-dark-overview.png) | [Before](screenshots/mobile-product/before/1440-light-overview.png) · [After](screenshots/mobile-product/after/1440-light-overview.png) |
+
+### Reproduce the checks
+
+Run the MiniDapp UI regression workflow for the full Chromium matrix, including the PostgreSQL-backed Workspace tests. Run `python3 tools/check-design-system.py` and `python3 scripts/package-minidapp.py /tmp/trackium-lite.minidapp.zip` for design and web package validation.
+
+The Lite shell build requires JDK 21, Android SDK platform 36 and build tools 35.0.0. At the PR head, run:
+
+```sh
+apps/android/gradlew -p apps/lite-android --no-daemon \
+  :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+```
+
+The debug APK loads the configured hosted origin. For handset acceptance, record the hosted source revision separately. On a controlled company in the hosted revision under test, repeat Explorer → Inspector → Shipment Events → Back, Company switch, fullscreen → Back, keyboard and landscape navigation, reconnect, and manager versus Viewer proof export. Record handset/WebView versions and test gesture and three-button navigation. Handset acceptance remains a release gate.
