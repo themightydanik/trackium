@@ -326,7 +326,7 @@ test('Fleet Map V3 panels and full screen keep one canvas and preserve selection
         await openFleetExplorer(page);
         await row.press('Enter');
         await page.locator('.fleet-road-line').waitFor({state:'attached'});
-        await page.getByText('Shipment events',{exact:true}).click();
+        await page.getByText('Recent cargo events',{exact:true}).click();
         await page.getByRole('heading',{name:'Recent shipment events'}).waitFor();
         assert.ok(await map.locator('.fleet-pin svg').count());
         assert.ok(await map.locator('.fleet-checkpoint-icon svg').count());

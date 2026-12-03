@@ -129,3 +129,74 @@ test('Viewer sees a denied Shipment and unavailable Timeline without crossing th
     assert.equal(await page.locator('#server-search, .event-register, .minima-record').count(),0);
   } finally { await context.close(); }
 });
+
+test('Phone investigation returns to the same authorized shipment and separates radio estimates from GNSS',async () => {
+  const stop = {...shipment.checkpoints[0],id:'test-stop'};
+  const selected = {...shipment,checkpoints:[stop]};
+  const checkpointEvent = {...event,event_type:'checkpoint_reached',recorded_at:time};
+  const lastCell = {status:'resolved',fresh:false,measured_at:time,received_at:time,resolved_at:time,
+    position:{latitude:51,longitude:17,accuracy_m:120,source:'cell',trust:'unverified'}};
+  for (const [role,width,theme] of [['viewer',360,'light'],['dispatcher',390,'dark'],['owner',390,'light']]) {
+    const viewer = role === 'viewer';
+    const source = {...scope,role,touch:true,tenant:'phone-company',fleet:[selected],
+      scopes:viewer ? ['read'] : ['read','shipments'],
+      cargoEvents:{[shipment.id]:[viewer ? checkpointEvent : {...checkpointEvent,
+        canonical_payload:JSON.stringify({data:{checkpoint_id:stop.id}})}]},
+      physicalLocation:null,registry:{...fixture.registry,mode:'real',identity_kind:'physical'},
+      physicalHistory:[],radioPositions:[{status:'unresolved',failure:'provider_no_matches'},lastCell],
+      observePage:async page=>page.route('**/v1/devices/'+fixture.registry.id+'/diagnostics',route=>route.fulfill({json:{
+        binding:'active',packet_recency:'recent',trust:'unverified',
+        packet:{failure_stage:'custody_ineligible',received_at:time},
+        observation:{received_at:time,gnss:'unfix'},position:{reason:'no_gnss_fix'},
+        last_accepted_f0:{received_at:time,cell_count:4},
+        radio_positions:[{status:'unresolved',failure:'provider_no_matches'}]
+      }}))};
+    const {page,context} = await fixturePage(width,theme,source,{viewport:{width,height:860}});
+    try {
+      await page.getByRole('button',{name:'Explorer',exact:true}).tap();
+      await page.locator('[data-fleet-shipment]').first().tap();
+      const inspector = page.locator('#fleet-inspector');
+      await inspector.getByRole('heading',{name:shipment.name,exact:true}).waitFor();
+      await inspector.getByText(/Last known · Cell\/LBS · Unverified · accuracy radius 120 m/).waitFor();
+      assert.equal(await inspector.getByRole('button',{name:'Edit route',exact:true}).count(),viewer ? 0 : 1);
+      await inspector.getByRole('button',{name:'Assigned device details'}).tap();
+      const dialog = page.locator('#detail-dialog');
+      await dialog.getByText('Last known · Cell/LBS · Unverified',{exact:true}).waitFor();
+      await dialog.getByText('Radio resolution (UTC)',{exact:true}).waitFor();
+      await dialog.getByText('Current GNSS position',{exact:true}).waitFor();
+      if (viewer) {
+        await dialog.getByRole('button',{name:'Read now',exact:true}).tap();
+        await dialog.getByText('Outside the authorized custody window',{exact:true}).waitFor();
+        await dialog.getByText(/No matching cells \(provider_no_matches\)/).first().waitFor();
+        await dialog.getByText('Cells in last accepted F0',{exact:true}).waitFor();
+        assert.equal(await dialog.locator('.ux-lab-last-known').count(),0);
+        assert.ok(await dialog.evaluate(el=>el.scrollWidth <= el.clientWidth));
+      }
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(()=>document.activeElement.textContent.trim()==='Assigned device details');
+      await inspector.getByRole('button',{name:'Shipment events',exact:true}).press('Enter');
+      await page.locator('.shipment-event-scope').getByText(shipment.name,{exact:true}).waitFor();
+      const row = page.locator('.event-register li').first();
+      await row.getByText('Shipment · '+shipment.name,{exact:true}).waitFor();
+      await row.getByText(/Recorded ·/).waitFor();
+      const link = row.getByRole('button',{name:'Open checkpoint · '+stop.name});
+      assert.equal(await link.count(),viewer ? 0 : 1);
+      if (viewer) await page.getByRole('button',{name:'Back to shipment',exact:true}).tap();
+      else {
+        await link.tap();
+        await page.waitForFunction(id=>document.activeElement.dataset.checkpointEntry===id,stop.id);
+      }
+      await inspector.getByRole('heading',{name:shipment.name,exact:true}).waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+      if (viewer) {
+        await page.reload();
+        await inspector.getByRole('heading',{name:shipment.name,exact:true}).waitFor();
+        await inspector.getByRole('button',{name:'Shipment events',exact:true}).tap();
+        await page.locator('.shipment-event-scope').waitFor();
+        source.tenant = 'other-company';
+        await page.evaluate(()=>window.TrackiumResume());
+        await page.locator('.shipment-event-scope').waitFor({state:'detached'});
+      }
+    } finally { await context.close(); }
+  }
+});

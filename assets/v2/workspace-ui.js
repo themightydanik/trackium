@@ -126,10 +126,19 @@
   const cargoEventTime = (event) =>
     observationTime(cargoObservation(event) ?? { occurred_at: event.event_time });
   function positionFields(device) {
+    const radio = isLite() && C.radioPosition(device);
     const position = C.reportedPosition(device);
-    return position
+    return [
+      ...(radio ? [
+        ['Radio position', radio.displayState + ' · ' + C.radioLabel(radio.position.source) + ' · Unverified'],
+        ['Estimated accuracy radius', radio.position.accuracy_m + ' m'],
+        ['Radio measurement (UTC)', radio.measured_at ?? 'Unknown'],
+        ['Radio receipt (UTC)', radio.received_at],
+        ['Radio resolution (UTC)', radio.resolved_at]
+      ] : []),
+      ...(position
       ? [
-          [position.trust === 'synthetic' ? 'Synthetic position time' : 'Last known fix (UTC)', position.occurred_at],
+          [position.trust === 'synthetic' ? 'Synthetic position time' : radio ? 'Last known GNSS fix (UTC)' : 'Last known fix (UTC)', position.occurred_at],
           ...(position.received_at ? [['Gateway received', position.received_at]] : []),
           ['Latitude', position.gps.latitude],
           ['Longitude', position.gps.longitude],
@@ -137,7 +146,8 @@
           ...(position.trust === 'unverified' && Date.now() - Date.parse(position.occurred_at) > 15 * 60000
             ? [['Position age', 'Older than 15 minutes']] : [])
         ]
-      : [['Current position', 'Unavailable']];
+      : [[radio ? 'Current GNSS position' : 'Current position', 'Unavailable']])
+    ];
   }
   const stateLabel = (p) =>
     ({
@@ -495,11 +505,20 @@
       (type === 'proofs' ? '. Publication and integrity status come from stored records and separate checks.' : '.') + '</p>';
   }
   function evidenceEventProvenance(event) {
+    if (isAlert(event)) return 'Cargo alert';
     const sample = cargoObservation(event)?.payload;
     return root.TrackiumEvidenceTimeline.provenance({
       category:event.event_type,trust:event.event_type === 'operational_status_changed' ? 'human_decision' : null,
       observation:sample?.trust ? {trust:sample.trust} : null
     });
+  }
+  function eventCheckpoint(event, shipment, session) {
+    if (!['owner','admin','dispatcher'].includes(session.role) || event.event_type !== 'checkpoint_reached' ||
+        !shipment || typeof event.canonical_payload !== 'string') return null;
+    try {
+      const id = JSON.parse(event.canonical_payload)?.data?.checkpoint_id;
+      return shipment.checkpoints?.find(checkpoint=>checkpoint.id && checkpoint.id === id);
+    } catch { return null; }
   }
   function proofCards(items, nativeWorkspace, state) {
     return (
@@ -695,10 +714,11 @@
       ]) + '</details>';
   }
 
-  function checkpointList(points) {
+  function checkpointList(points, linkable = false) {
     return '<ol class="shipment-checkpoints">' + points.map((point,index) =>
-      '<li><span>' + (index + 1) + '</span><strong>' + esc(point.name) +
-      '</strong><small>' + (point.visited_at ? 'Visited · ' + date(point.visited_at) : 'Planned') +
+      '<li' + (linkable && point.id ? ' data-checkpoint-entry="' + esc(point.id) + '" tabindex="-1"' : '') +
+      '><span>' + (index + 1) + '</span><strong>' + esc(point.name) +
+      '</strong><small>' + (point.visited_at ? 'Recorded visit · ' + date(point.visited_at) : 'Planned') +
       '</small></li>').join('') + '</ol>';
   }
 
@@ -804,6 +824,7 @@
       ({none:'No saved road route',pending:'No active revision',changed:'Refreshing',
         unavailable:'Unavailable'})[road?.status] || (state.session.customer ? 'Loading' : 'Company sign-in required');
     const observation = linked && C.reportedPosition(linked);
+    const radio = linked && C.radioPosition(linked);
     const observedAt = Date.parse(observation?.occurred_at);
     const source = observation && (observation.trust === 'synthetic' ? 'Synthetic' :
       observation.trust === 'unverified' ? 'Unverified' : C.label(observation.trust || 'unknown'));
@@ -815,7 +836,9 @@
         '<div><dt>Device observation</dt><dd>' + (Number.isFinite(observedAt)
           ? esc([source,Date.now() - observedAt > 15 * 60000 ? 'Stale' : 'Recent'].join(' · ')) +
             '<br><time datetime="' + esc(observation.occurred_at) + '">' + date(observation.occurred_at) + '</time>'
-          : 'No timestamped location observation') + '</dd></div>' : '') + '</dl>' : '';
+          : 'No timestamped GNSS observation') + '</dd></div>' +
+        (radio ? '<div><dt>Radio position</dt><dd>' + esc(radio.displayState + ' · ' + C.radioLabel(radio.position.source) +
+          ' · Unverified · accuracy radius ' + radio.position.accuracy_m + ' m') + '</dd></div>' : '') : '') + '</dl>' : '';
     const mobileSwitch = (key,title,id) => '<button type="button" class="button secondary" id="fleet-section-' + key + '" data-fleet-section="' + key +
       '" aria-controls="' + id + '" aria-pressed="' + (section === key) + '">' + title + '</button>';
     return '<div class="fleet-map-workspace fleet-v3" id="fleet-v3"' +
@@ -845,6 +868,11 @@
         '<h3 id="fleet-next-heading">Next action</h3><button type="button" class="button primary" data-inspector-next="' +
         esc(next.id) + '">' + esc(next.label) + '</button></section>' : stale
           ? '<p role="status">Activity and completion are out of sync. Refresh completion to see the next action.</p>' : '') +
+      '<div class="fleet-context-actions shipment-investigation">' +
+        action('Shipment events','shipment-events',selected.id) +
+        (linked ? action('Assigned device details','view-device',linked.registry.id) : '') + '</div>' +
+      (!observation && !radio ?
+        '<p class="shipment-observation-note">No eligible location in this snapshot. Checkpoint reports are separate from device observations.</p>' : '') +
       '<section class="inspector-section" data-view-key="inspector-route" aria-labelledby="fleet-route-heading"><h3 id="fleet-route-heading">Route and checkpoints</h3>' +
       '<div class="fleet-context-actions">' +
         (!selected.archived_at && planner.allowed(state.session) ?
@@ -854,7 +882,7 @@
       lifecycle.nextAction(view.lifecycle) +
       '<div class="fleet-route-summary"><h4>Road route</h4>' + fleetRoute(road,selected,state.session.customer) + '</div>' +
       shipmentDisclosure('Planned checkpoints',
-        checkpointList(arr(selected.checkpoints?.length ? selected.checkpoints : selected.route))) + operations.progress(view.operations) +
+        checkpointList(arr(selected.checkpoints?.length ? selected.checkpoints : selected.route),true)) + operations.progress(view.operations) +
       (linked ? movement : '') +
       (!selected.archived_at && planner.allowed(state.session)
         ? shipmentDisclosure('Route editing options','<button type="button" class="button secondary" data-planner="blank">Start blank route</button>') : '') +
@@ -866,7 +894,7 @@
       (view.investigationOrigin ? '<p><a class="button secondary" href="#' + view.investigationOrigin +
         '">Return to ' + (view.investigationOrigin === 'events' ? 'Events' : 'Proofs') + '</a></p>' : '') +
       root.TrackiumEvidenceTimeline.render(view.evidence) + (activity.history || '') +
-      (events ? shipmentDisclosure('Shipment events',events) : '') +
+      (events ? shipmentDisclosure('Recent cargo events',events) : '') +
       shipmentDisclosure('Technical details', (linked ? deviceFacts(linked) +
         action('Device details','view-device',linked.registry.id) : '') + fields([
           ['Shipment reference', selected.id], ['Created', selected.created_at ? date(selected.created_at) : undefined],
@@ -1054,33 +1082,46 @@
     const withShipmentName = record => ({...record,shipmentName:shipmentNames.get(record.shipment_id)});
     if (page === 'events') {
       const events = isLite() ? d.events.map(withShipmentName) : d.events;
-      const rows = selected(events, view, 'event_time');
-      body = (isLite() ? evidenceScope(state,'events') +
-        '<div class="event-brief"><span class="ops-glyph">' + glyph('events') +
-        '</span><div>Cargo alerts <strong>' + events.filter(isAlert).length + '</strong></div>' +
-        '<div>Loaded Cargo events <strong>' + events.length + '</strong></div></div>' : '') +
-        search(page,view,{...d,events}) +
+      const scoped = isLite() && view.eventShipment;
+      const scopedShipment = scoped && shipmentNames.get(scoped);
+      const rows = selected(scoped ? events.filter(event => event.shipment_id === scoped) : events, view, 'event_time');
+      const eventFilters = search(page,view,{...d,events});
+      body = (scoped ? '<div class="shipment-event-scope"><p>Shipment · <strong>' +
+        esc(scopedShipment || 'Outside this shipment page') + '</strong></p><div class="form-actions">' +
+        action('Back to shipment','map-entry',scoped) +
+        action('Show all events','all-shipment-events',scoped) + '</div></div>' +
+        '<p class="evidence-scope">Up to 50 events from the authorized shipment snapshot.</p>' +
+        shipmentDisclosure('Filter shipment events',eventFilters) :
+        (isLite() ? evidenceScope(state,'events') +
+          '<div class="event-brief"><span class="ops-glyph">' + glyph('events') +
+          '</span><div>Cargo alerts <strong>' + events.filter(isAlert).length + '</strong></div>' +
+          '<div>Loaded Cargo events <strong>' + events.length + '</strong></div></div>' : '') + eventFilters) +
         panel(isLite() ? 'Cargo event register' : 'Recorded event timeline',
           '<p>' + (isLite() ? 'Cargo alerts reflect recorded conditions. Manual operational reports belong in Shipment history.' :
             'First 50 events per loaded shipment. Outbox status records delivery only.') + '</p>' +
-          (rows.length ? '<ol class="ux-timeline event-register">' + rows.map(e =>
-            '<li data-view-key="event:' + esc(e.id) + '" class="' + (isAlert(e) ? 'ops-event-alert' : 'ops-event') +
+          (rows.length ? '<ol class="ux-timeline event-register">' + rows.map(e => {
+            const checkpoint = isLite() && eventCheckpoint(e,d.shipments.find(s=>s.id===e.shipment_id),state.session);
+            return '<li data-view-key="event:' + esc(e.id) + '" class="' + (isAlert(e) ? 'ops-event-alert' : 'ops-event') +
             '"><span class="ops-glyph">' + glyph('events') + '</span><div class="section-title"><h3>' +
             esc(eventName(e)) + '</h3>' + (isLite() ? badge(evidenceEventProvenance(e)) : provenanceBadge(e.source_trust)) +
             '</div>' + (isLite() ? shipmentAssociation(e) :
               '<p>' + esc(shipmentNames.get(e.shipment_id) || e.shipment_id) + '</p>') +
             (e.severity ? '<p>Severity · ' + esc(e.severity) + '</p>' : '') +
             '<time>' + cargoEventTime(e) + '</time>' +
+            (isLite() && e.recorded_at ? '<p>Recorded · ' + date(e.recorded_at) + '</p>' : '') +
             (isLite() ? '<p>Source trust · ' + esc(e.source_trust || 'unknown') + '</p>' :
               '<p>' + esc(e.outbox_state || 'unknown') + ' · delivery only</p>') +
             ((e.device_id || !isLite()) ? deviceLink(e.device_id || d.shipments.find(s => s.id === e.shipment_id)?.device_id,d) : '') +
             '<div class="form-actions">' + investigationLinks(state,e.shipment_id) +
+            (checkpoint ? '<button class="button secondary" type="button" data-server-action="map-entry" data-server-id="' +
+              esc(e.shipment_id) + '" data-checkpoint-target="' + esc(checkpoint.id) + '">Open checkpoint · ' +
+              esc(checkpoint.name) + '</button>' : '') +
             action('Event details','view-event',e.id) +
             (state.session.pilot && state.session.integritas_proofs && ['owner','admin'].includes(state.session.role) &&
               ['status_changed','checkpoint_reached','route_deviation','temperature_violation'].includes(e.event_type)
-              ? action('Prepare TEST_ONLY evidence','integritas-prepare',e.id) : '') + '</div></li>'
-          ).join('') + '</ol>' : empty(events.length ? 'No matching events' : 'No Cargo events loaded',
-            events.length ? 'Adjust the search or filter for the loaded snapshot.' : 'The authorized snapshot contains no Cargo events.')));
+              ? action('Prepare TEST_ONLY evidence','integritas-prepare',e.id) : '') + '</div></li>';
+          }).join('') + '</ol>' : empty(events.length ? 'No matching events' : 'No Cargo events loaded',
+            events.length ? 'Adjust the search or filter for the loaded snapshot.' : 'The authorized snapshot contains no Cargo events.'))) + (isLite() ? C.pagination('shipments',state) : '');
     }
     const integritasProofs = page === 'proofs' ? arr(d.integritas?.proofs).map(proof =>
       withShipmentName({...proof,state:proof.status,mode:'test'})) : [];
@@ -1219,28 +1260,31 @@
     };
     return '<p class="lab-observation-state">' + esc(d.binding === 'active' ? 'Active binding' : 'Unbound device') +
       ' · ' + esc(d.packet_recency === 'recent' ? 'Recent packet receipt' : 'No recent packet receipt') +
-      ' · ' + provenanceBadge(d.trust) + '</p>' + fields([
+      ' · ' + provenanceBadge(d.trust) + '</p><h4>Connectivity and receipt</h4>' + fields([
         ['Last packet received (UTC)', packet?.received_at],
         ['Packet processing', packetResult[packet?.failure_stage] ??
           (packet?.decoding === 'opaque' ? 'Unsupported message retained in journal' :
             packet?.decoding === 'failed' ? 'Processing failure' : ingestion[packet?.ingestion])],
-        ['Last accepted report received (UTC)', observation?.received_at],
-        ['Last accepted F0 received (UTC)', lastF0?.received_at],
+        ['Last accepted report received (UTC)', observation?.received_at ?? 'None returned']
+      ]) + '<h4>Radio resolution</h4>' + fields([
+        ['Last accepted F0 received (UTC)', lastF0?.received_at ?? 'None returned'],
         ['Cells in last accepted F0', lastF0?.cell_count],
-        ['Last accepted F0 packet reference', lastF0?.packet_ref],
-        ['Latest radio outcome', recentAttempt ? labelRadioPosition(recentAttempt) : null],
+        ['Latest radio outcome', recentAttempt ? labelRadioPosition(recentAttempt) : 'No resolution record returned'],
         ['Outcome reason', radioFailure(recentAttempt?.failure)],
         ['Latest scan timing', recentAttempt?.freshness],
         ['Last successful Cell/LBS resolved (UTC)', lastCell?.resolved_at],
         ['Cell/LBS measurement (UTC)', lastCell ? lastCell.measured_at ?? 'Unknown' : null],
         ['Cell/LBS receipt (UTC)', lastCell?.received_at],
         ['Cell/LBS estimate', lastCell ? 'Unverified · ' + lastCell.freshness : null],
-        ['Cell/LBS accuracy', lastCell ? lastCell.position.accuracy_m + ' m' : null],
+        ['Cell/LBS accuracy radius', lastCell ? lastCell.position.accuracy_m + ' m' : null]
+      ]) + '<h4>GNSS and device timing</h4>' + fields([
         ['Device measurement time (UTC)', observation?.measured_at],
         ['Latest valid GNSS measurement (UTC)', d.last_valid_gnss_at],
         ['GNSS', { fix: 'Fix', unfix: 'Unfix' }[observation?.gnss]],
         ['Delivery', { buffered: 'Buffered', real_time: 'Real-time' }[observation?.delivery]],
         ['Receive minus measurement', observation?.receive_lag_ms == null ? null : observation.receive_lag_ms + ' ms'],
+        ['GNSS position state', position.observation_eligible ? 'Current observation · Unverified' :
+          position.last_known ? (position.last_known.stale ? 'Last known fix · Unverified' : 'Recent fix · Unverified') : 'Unavailable'],
         ['Observation eligibility', reasons[position.reason]],
         ['Last-known position age', position.last_known ? (position.last_known.stale ? 'Older than 15 minutes' : 'Within 15 minutes') : null],
         ['Last known fix (UTC)', position.conflict ? 'Unavailable: conflicting fixes' : position.last_known_at]
@@ -1256,6 +1300,7 @@
         ]) + '</li>').join('') + '</ol>' : '<p>No radio resolution records.</p>') + '</details>' : '') +
         '<details class="ops-disclosure"><summary>Packet & parser details</summary>' + fields([
         ['Last received packet reference', packet?.packet_ref],
+        ['Last accepted F0 packet reference', lastF0?.packet_ref],
         ['Last received message type', Number.isInteger(packet?.message_id)
           ? '0x' + packet.message_id.toString(16).padStart(4,'0') : null],
         ['Parser version', observation?.parser_version], ['Linked observation packet reference', observation?.packet_ref]
