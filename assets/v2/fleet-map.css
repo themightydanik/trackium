@@ -657,3 +657,92 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
   .lite-workspace .fleet-v3 .fleet-map-heading { padding: .4rem .55rem; }
   .lite-workspace .fleet-v3 .fleet-map-heading h2 { margin: 0; font-size: 1rem; }
 }
+
+.register-filters { display: contents; }
+.mobile-filter-toggle, .device-detail-shortcuts, .mobile-enrollment-link { display: none; }
+.lite-workspace .proof-stage-label {
+  margin: .75rem 0 .2rem;
+  color: var(--tc-text-secondary);
+  font-size: var(--tc-type-caption);
+  font-weight: var(--tc-weight-label);
+}
+
+@media (max-width: 760px) {
+  .lite-workspace .ux-filter[data-filters-open] {
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: end;
+  }
+  .lite-workspace .ux-filter[data-filters-open] .search-field { grid-column: 1; }
+  .lite-workspace .ux-filter .mobile-filter-toggle {
+    display: inline-flex;
+    max-inline-size: 40vw;
+    align-items: center;
+  }
+  .lite-workspace .ux-filter[data-filters-open="false"] .register-filters { display: none; }
+  .lite-workspace .ux-filter .register-filters {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: .45rem;
+  }
+  .lite-workspace .ux-filter small { margin-block: 0; }
+  .lite-workspace .event-register li :is(.record-shipment,.record-category) { margin: 0; }
+  .lite-workspace .event-register li .record-shipment { font-weight: var(--tc-weight-label); }
+  .lite-workspace .event-register li .record-category { color: var(--tc-text-secondary); }
+  .lite-workspace .event-register .evidence-event-alert { border-inline-start: 3px solid var(--tc-gold); }
+  .lite-workspace #detail-dialog .device-detail-shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .45rem;
+    margin-block-end: .75rem;
+  }
+  .lite-workspace #detail-dialog .device-detail-shortcuts .button { min-width: 0; white-space: normal; }
+  .lite-workspace #detail-dialog :is(#device-history-title,#physical-device-lab) {
+    scroll-margin-block-start: 4rem;
+  }
+  .lite-workspace #main .mobile-enrollment-link { display: inline-flex; margin-block-end: .65rem; }
+  .lite-workspace .ux-device-table td[data-label="Provenance / observation time"] .cell-note {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+  .lite-workspace .evidence-scope { margin-block: .3rem; }
+}
+
+.mobile-planner-review, .mobile-dispatch-entry { display: none; }
+@media (max-width: 480px) {
+  .lite-workspace .shipment-register {
+    display: flex;
+    flex-direction: column;
+    gap: .4rem;
+  }
+  .lite-workspace .shipment-register .freight-toolbar {
+    order: -1;
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: .35rem;
+    align-items: end;
+  }
+  .lite-workspace .shipment-register .freight-toolbar label { grid-column: 1 / -1; }
+  .lite-workspace .shipment-register .freight-toolbar strong { display: none; }
+  .lite-workspace .shipment-register .freight-toolbar .button {
+    background: var(--tc-button-primary-bg);
+    color: var(--tc-button-primary-text);
+  }
+  .lite-workspace #main .mobile-planner-review,
+  .lite-workspace #main .mobile-dispatch-entry { display: inline-flex; }
+  .lite-workspace #planner-review { scroll-margin-block: 5rem; }
+  .lite-workspace .freight-toolbar .text-input { min-inline-size: 0; }
+}
+
+.lite-workspace .device-inventory-scope { margin-block: .25rem .65rem; }
+@media (max-width: 760px) {
+  .lite-workspace .event-brief { display: flex; flex-wrap: wrap; gap: .35rem .7rem; padding: .4rem .55rem; }
+  .lite-workspace .event-brief > .ops-glyph { display: none; }
+  .lite-workspace .event-brief strong { display: inline; }
+  .lite-workspace :is(.device-inventory-scope,.evidence-scope) > summary {
+    display: list-item;
+    padding-block: .45rem;
+    cursor: pointer;
+  }
+  .lite-workspace .ux-filter[data-filters-open="false"] > small { display: none; }
+}

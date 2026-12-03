@@ -386,6 +386,7 @@
     return '<section class="fleet-planner" data-view-key="planner:' + draft.token + '" aria-labelledby="planner-title">' +
       '<header><h2 id="planner-title">' + (draft.editingShipment ? 'Edit draft shipment' : draft.shipment ? 'Road route planner' : 'New shipment') +
       '</h2>' + button('Return to fleet view','close',undefined,Boolean(draft.saveInput)) + '</header>' +
+      '<button type="button" class="button secondary mobile-planner-review" data-inspector-jump="planner-review">Review route actions</button>' +
       (draft.routeSaved ? '<p role="status">Shipment and route saved</p>' : '') +
       (active ? '<p>Active v' + esc(active.version) + ' stays in use until another revision is activated.</p>' : '') +
       '<form id="fleet-planner-form" novalidate><fieldset class="planner-fields"' + (draft.saveInput || draft.initialRoute || draft.saving ? ' disabled' : '') + '>' +
@@ -405,7 +406,7 @@
       '<label class="planner-profile">Vehicle profile<select class="text-input" id="planner-profile">' +
       '<option value="auto"' + (draft.profile === 'auto' ? ' selected' : '') + '>Passenger car</option>' +
       '<option value="truck"' + (draft.profile === 'truck' ? ' selected' : '') + '>Truck</option></select></label>' + truck +
-      '</fieldset><div class="planner-submit-bar"><p role="status">' + esc(draft.error ||
+      '</fieldset><div class="planner-submit-bar" id="planner-review" tabindex="-1" aria-label="Route actions"><p role="status">' + esc(draft.error ||
         (draft.pending ? 'Waiting for Gateway routing.' : draft.stale ? 'Stops changed. Calculate a new route.' : '')) + '</p>' +
         '<div class="planner-actions">' +
         (draft.editingShipment ? button(draft.saving ? 'Saving shipment…' : 'Save draft changes','update',undefined,draft.saving) :

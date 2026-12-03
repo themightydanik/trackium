@@ -79,6 +79,8 @@ test('Proof cards keep publication, independent node checks and exports distinct
       await capture(page,'proofs-'+width+'-'+theme);
       const card = page.locator('[data-view-key="minima:proof-4"]');
       await card.getByText('Source trust · unverified',{exact:true}).waitFor();
+      await card.getByText('Publication',{exact:true}).waitFor();
+      await card.getByText('Independent integrity check',{exact:true}).waitFor();
       await card.getByText('Technical identifiers',{exact:true}).click();
       await card.getByText('a'.repeat(128),{exact:true}).waitFor();
       await page.evaluate(() => { document.documentElement.style.fontSize='200%'; });
@@ -164,6 +166,10 @@ test('Phone investigation returns to the same authorized shipment and separates 
       await dialog.getByText('Last known · Cell/LBS · Unverified',{exact:true}).waitFor();
       await dialog.getByText('Radio resolution (UTC)',{exact:true}).waitFor();
       await dialog.getByText('Current GNSS position',{exact:true}).waitFor();
+      await dialog.getByRole('button',{name:'Observation history',exact:true}).press('Enter');
+      assert.equal(await page.evaluate(() => document.activeElement.id),'device-history-title');
+      await dialog.getByRole('button',{name:'GNSS and radio diagnostics',exact:true}).press('Enter');
+      assert.equal(await page.evaluate(() => document.activeElement.id),'physical-device-lab');
       if (viewer) {
         await dialog.getByRole('button',{name:'Read now',exact:true}).tap();
         await dialog.getByText('Outside the authorized custody window',{exact:true}).waitFor();
@@ -199,4 +205,67 @@ test('Phone investigation returns to the same authorized shipment and separates 
       }
     } finally { await context.close(); }
   }
+});
+
+test('Phone registers expose focused filters and preserve a selected shipment across investigation', async () => {
+  const second = {...shipment,id:foreign,name:'Second shipment · browser fixture'};
+  const observation = {...event,id:'test-observation',shipment_id:foreign,event_type:'telemetry_recorded'};
+  const decision = {...event,id:'test-decision',shipment_id:foreign,event_type:'operational_status_changed'};
+  const first = {...shipment,route_violation:true,updated_at:time};
+  const {page,context} = await fixturePage(360,'light',{...scope,touch:true,fleet:[first,second],
+    cargoEvents:{[first.id]:[event],[second.id]:[observation,decision]}});
+  try {
+    const overflow = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    for (const [width,theme] of [[320,'light'],[360,'light'],[390,'dark'],[430,'dark']]) {
+      await page.setViewportSize({width,height:844});
+      await page.emulateMedia({colorScheme:theme});
+      for (const [route,heading] of [['dashboard','Overview'],['map','Fleet Map'],['shipments','Shipments'],
+        ['events','Event history'],['proofs','Proof records'],['devices','Devices'],['settings','Company settings']]) {
+        await navigate(page,route,heading);
+        await overflow();
+        if (['shipments','events','proofs','devices'].includes(route)) {
+          const filters = page.getByRole('button',{name:/^Filters & sort/});
+          await filters.press('Enter');
+          assert.equal(await filters.getAttribute('aria-expanded'),'true');
+          assert.ok(await filters.evaluate(button => button === document.activeElement));
+          await overflow();
+          await filters.press('Enter');
+          assert.equal(await filters.getAttribute('aria-expanded'),'false');
+        }
+      }
+    }
+
+    await navigate(page,'events','Event history');
+    const rows = page.locator('.event-register li');
+    await rows.first().waitFor();
+    assert.equal(await rows.count(),3);
+    const warning = rows.filter({hasText:'Warnings'});
+    await warning.getByText('Shipment · '+first.name,{exact:true}).waitFor();
+    await warning.getByText('Linked Integritas · TEST_ONLY',{exact:true}).waitFor();
+    await rows.filter({hasText:'Device observations'}).getByText('Shipment · '+second.name,{exact:true}).waitFor();
+    await page.getByRole('button',{name:/^Filters & sort/}).press('Enter');
+    await page.getByLabel('Event category').selectOption('decision');
+    assert.equal(await rows.count(),1);
+    await rows.getByText('Shipment · '+second.name,{exact:true}).waitFor();
+    await rows.getByRole('button',{name:'Open on Fleet Map'}).press('Enter');
+    await page.locator('#fleet-inspector-heading').getByText(second.name,{exact:true}).waitFor();
+    await page.getByRole('link',{name:'Return to Events',exact:true}).first().click();
+    assert.equal(await page.getByLabel('Event category').inputValue(),'decision');
+    await page.waitForFunction(() => document.activeElement.textContent.trim() === 'Open on Fleet Map');
+    await page.locator('#server-search').fill('absent text');
+    await page.getByText('No matching events',{exact:true}).waitFor();
+    await page.locator('#server-search').clear();
+    await page.getByRole('button',{name:/^Filters & sort/}).press('Enter');
+
+    await navigate(page,'shipments','Shipments');
+    await page.locator('.shipment-registry-record').filter({hasText:first.name})
+      .getByRole('button',{name:'Open on Fleet Map'}).press('Enter');
+    await page.locator('#fleet-inspector-heading').getByText(first.name,{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Route',exact:true}).press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement.id),'fleet-route-heading');
+    await page.getByRole('button',{name:'Edit route',exact:true}).press('Enter');
+    await page.getByRole('button',{name:'Review route actions'}).press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement.id),'planner-review');
+    await overflow();
+  } finally { await context.close(); }
 });

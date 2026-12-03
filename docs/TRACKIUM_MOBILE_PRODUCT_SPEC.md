@@ -48,13 +48,18 @@ Implementation references: [A7.3 information architecture](TRACKIUM_A7_3_0_WORKS
 
 ### Chromium gallery
 
-Captured against the same synthetic Dispatcher fixture at the baseline and the implementation. The browser used the bundled fallback basemap.
+Each before/after pair uses the same synthetic Chromium fixture and the bundled fallback basemap. The seven primary phone screens use an Owner with a second company available. Inspector and the desktop comparisons use the Dispatcher fixture.
 
 | View | 360 × 800 light | 390 × 844 dark | 1440 px light |
 | --- | --- | --- | --- |
 | Fleet Map | [Before](screenshots/mobile-product/before/360-light-map.png) · [After](screenshots/mobile-product/after/360-light-map.png) | [Before](screenshots/mobile-product/before/390-dark-map.png) · [After](screenshots/mobile-product/after/390-dark-map.png) | [Before](screenshots/mobile-product/before/1440-light-map.png) · [After](screenshots/mobile-product/after/1440-light-map.png) |
 | Inspector | [Before](screenshots/mobile-product/before/360-light-inspector.png) · [After](screenshots/mobile-product/after/360-light-inspector.png) | [Before](screenshots/mobile-product/before/390-dark-inspector.png) · [After](screenshots/mobile-product/after/390-dark-inspector.png) | [Before](screenshots/mobile-product/before/1440-light-inspector.png) · [After](screenshots/mobile-product/after/1440-light-inspector.png) |
 | Overview | [Before](screenshots/mobile-product/before/360-light-overview.png) · [After](screenshots/mobile-product/after/360-light-overview.png) | [Before](screenshots/mobile-product/before/390-dark-overview.png) · [After](screenshots/mobile-product/after/390-dark-overview.png) | [Before](screenshots/mobile-product/before/1440-light-overview.png) · [After](screenshots/mobile-product/after/1440-light-overview.png) |
+| Shipments | [Before](screenshots/mobile-product/before/360-light-shipments.png) · [After](screenshots/mobile-product/after/360-light-shipments.png) | [Before](screenshots/mobile-product/before/390-dark-shipments.png) · [After](screenshots/mobile-product/after/390-dark-shipments.png) | — |
+| Events | [Before](screenshots/mobile-product/before/360-light-events.png) · [After](screenshots/mobile-product/after/360-light-events.png) | [Before](screenshots/mobile-product/before/390-dark-events.png) · [After](screenshots/mobile-product/after/390-dark-events.png) | — |
+| Proofs | [Before](screenshots/mobile-product/before/360-light-proofs.png) · [After](screenshots/mobile-product/after/360-light-proofs.png) | [Before](screenshots/mobile-product/before/390-dark-proofs.png) · [After](screenshots/mobile-product/after/390-dark-proofs.png) | — |
+| Devices | [Before](screenshots/mobile-product/before/360-light-devices.png) · [After](screenshots/mobile-product/after/360-light-devices.png) | [Before](screenshots/mobile-product/before/390-dark-devices.png) · [After](screenshots/mobile-product/after/390-dark-devices.png) | — |
+| Settings | [Before](screenshots/mobile-product/before/360-light-settings.png) · [After](screenshots/mobile-product/after/360-light-settings.png) | [Before](screenshots/mobile-product/before/390-dark-settings.png) · [After](screenshots/mobile-product/after/390-dark-settings.png) | — |
 
 ### Reproduce the checks
 
@@ -68,3 +73,20 @@ apps/android/gradlew -p apps/lite-android --no-daemon \
 ```
 
 The debug APK loads the configured hosted origin. For handset acceptance, record the hosted source revision separately. On a controlled company in the hosted revision under test, repeat Explorer → Inspector → Shipment Events → Back, Company switch, fullscreen → Back, keyboard and landscape navigation, reconnect, and manager versus Viewer proof export. Record handset/WebView versions and test gesture and three-button navigation. Handset acceptance remains a release gate.
+
+### CTO acceptance matrix
+
+| Destination or flow | Disposition | Working behavior and verification |
+| --- | --- | --- |
+| Overview | Implemented and tested | Cargo attention leads the phone layout. The empty work queue offers a shipment shortcut. Recent changes and counts describe loaded data. Dispatch tests exercise ordering, an empty snapshot, freshness and authorized off-page Inspector navigation. |
+| Fleet Map and Inspector | Implemented and tested | The Explorer/Map/Inspector dock retains selection and viewport. Inspector shortcuts focus Route, Operations and History. Planner review focuses the existing route actions. Chromium checks keyboard focus, route picking, creation, draft editing, retained geometry and navigation back to the selected shipment. |
+| Shipments | Implemented and tested | Shipment view and permitted creation lead the phone registry, followed by search and optional filters. An empty view and a filter with no matches have distinct messages. Tests open the matching Inspector and exercise creation, search and pagination. |
+| Events | Implemented and tested | Shipment names, event categories, timestamps and scope are visible. Category filtering distinguishes warnings, device observations, operational decisions and shipment records. An Integritas association requires a matching event and shipment ID. Chromium checks multiple shipments, focus and filter restoration after visiting Inspector, and filter-empty feedback. |
+| Proofs | Implemented and tested | Compact search and disclosures preserve page limits and proof-status explanation. Publication and independent integrity checks have separate labels. Mobile fixtures exercise verify results, publication states, and Viewer restrictions. |
+| Devices | Implemented and tested | Inventory and search precede enrollment. Authorized enrollment remains reachable by a shortcut. Position summaries show radio accuracy. Device dialogs provide focused access to observation history and Physical Device Lab. Tests exercise GNSS absence, Cell/LBS last known, diagnostics, and dialog focus return. |
+| Settings and company switch | Implemented and tested | Company, access, applications and appearance shortcuts target existing sections. The PostgreSQL-backed customer workflow switches company at 390 px; session tests cover revocation and clearing old Inspector context. |
+| Manual completion, route approval, checkpoint provenance | Inherited and verified | Existing authorized actions and validation remain in Operations and Route. Chromium exercises permitted reporting and manual completion, rejection, retry, and Viewer restrictions. |
+| Loading, unavailable Gateway and session expiry | Inherited and verified | Shared Gateway status, reconnect and fail-closed session state are used across the workspace. Chromium exercises offline/expired state, data clearing and reload. |
+| Android Back, trusted origins, export bridge and shell recovery | Inherited and verified | Browser scenarios and existing Android unit and offline shell instrumentation cover the applicable contracts. |
+| Tenant-wide operation queues, QR pairing, Core and blockchain changes | Intentionally excluded | The mobile workspace uses authorized loaded pages and the existing Inspector workflow. |
+| Live services and physical Android | Blocked | No physical handset or authorized hosted test rollout was available. Fixture and offline-emulator results leave real WebView keyboard/insets, gesture and three-button Back, rotation, hosted sign-in and company switching, reconnect, and authorized download/share unverified on handset. |

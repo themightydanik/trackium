@@ -1095,7 +1095,10 @@ test('New customer registers, adds a company and creates a shipment visible on t
   await page.getByRole('button',{name:'Create company',exact:true}).click();
   await page.locator('#lite-company-name').getByText('Second browser company',{exact:true}).waitFor();
   await page.getByRole('heading',{name:'Fleet Map',exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:844});
   await page.getByRole('link',{name:'Company settings',exact:true}).click();
+  await page.getByRole('navigation',{name:'Settings sections'}).getByRole('button',{name:'Company',exact:true}).press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.id),'mobile-settings-company');
   await page.getByLabel('Company',{exact:true}).selectOption({label:'Northline Logistics'});
   await page.getByRole('button',{name:'Switch company',exact:true}).click();
   await page.locator('#lite-company-name').getByText('Northline Logistics',{exact:true}).waitFor();
