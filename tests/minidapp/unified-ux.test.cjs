@@ -184,7 +184,11 @@ test('Lite dispatch views tie diagrams to loaded records and keep test proofs ex
     await page.keyboard.press('Escape');
 
     await navigate('devices', 'Devices');
-    assert.match(await page.locator('.fleet-counters').innerText(), /Physical identities\s+0/);
+    const counters = page.locator('.fleet-counters');
+    assert.equal(await counters.isVisible(), false);
+    await page.getByText('Loaded devices · 1', {exact:true}).click();
+    await counters.waitFor();
+    assert.match(await counters.innerText(), /Physical identities\s+0/);
     assert.match(await page.getByRole('row').filter({hasText: 'Synthetic fixture sensor'}).innerText(), /0 °C/);
     await page.getByRole('button', {name: 'Device details', exact: true}).click();
     await page.getByRole('img', { name: 'Temperature observations over reported time' }).waitFor();
