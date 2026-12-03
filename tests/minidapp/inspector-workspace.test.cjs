@@ -102,7 +102,7 @@ test('Mobile sections keep selection and camera and dialogs restore control focu
       await map.waitFor();
       assert.ok(await map.locator('.leaflet-map-pane').evaluate(el => el === window.savedPane[0] &&
         el.style.transform === window.savedPane[1]));
-      assert.match(await page.locator('.fleet-selection-caption').innerText(),/Dnieper delivery/);
+      assert.match(await page.locator('.fleet-canvas-selection').innerText(),/Dnieper delivery/);
       await capture(page,'map-'+width+'-'+theme);
       await page.getByRole('button',{name:'Inspector',exact:true}).click();
       assert.match(await page.locator('#fleet-inspector-heading').innerText(),/Dnieper delivery/);
@@ -110,6 +110,42 @@ test('Mobile sections keep selection and camera and dialogs restore control focu
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.keyboard.press('Escape');
       assert.equal(await page.getByRole('button',{name:'Map',exact:true}).getAttribute('aria-pressed'),'true');
+    } finally { await context.close(); }
+  }
+});
+
+test('Phone Fleet dock stays reachable after scrolling and keeps Map focus', async () => {
+  for (const [width,theme] of [[360,'light'],[390,'dark']]) {
+    const {page,context} = await fixturePage(width,theme,source({role:'viewer',scopes:['read'],touch:true}),
+      {viewport:{width,height:800}});
+    try {
+      const dock = page.getByRole('group',{name:'Fleet workspace'});
+      const map = dock.getByRole('button',{name:'Map',exact:true});
+      const inspector = dock.getByRole('button',{name:'Inspector',exact:true});
+      assert.equal(await map.getAttribute('aria-pressed'),'true');
+      await dock.getByRole('button',{name:'Explorer',exact:true}).tap();
+      await page.locator('[data-fleet-shipment]').first().tap();
+      assert.equal(await inspector.getAttribute('aria-pressed'),'true');
+      for (const size of ['100%','200%']) {
+        await page.evaluate(value => {
+          document.documentElement.style.fontSize = value;
+          window.scrollTo(0,document.documentElement.scrollHeight);
+        },size);
+        const box = await dock.boundingBox();
+        assert.ok(box.y + box.height >= 799 && box.y + box.height <= 801);
+        assert.ok((await map.boundingBox()).height >= 44);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+      await map.press('Enter');
+      assert.equal(await map.getAttribute('aria-pressed'),'true');
+      assert.equal(await page.evaluate(() => document.activeElement.id),'fleet-section-map');
+      assert.equal(await page.evaluate(() => scrollY),0);
+      assert.match(await page.locator('.fleet-canvas-selection').innerText(),/Dnieper delivery/);
+      await page.locator('#fleet-toggle-map-canvas').tap();
+      assert.equal(await dock.isVisible(),false);
+      await page.keyboard.press('Escape');
+      assert.equal(await dock.isVisible(),true);
+      assert.equal(await page.evaluate(() => document.activeElement.id),'fleet-toggle-map-canvas');
     } finally { await context.close(); }
   }
 });
