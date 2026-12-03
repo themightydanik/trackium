@@ -9,6 +9,7 @@ CREATE TABLE core_company_invitations (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   expires_at timestamptz NOT NULL DEFAULT clock_timestamp()+interval '5 minutes',
   session_hash text,
+  revoked_at timestamptz,
   session_expires_at timestamptz
 );
 CREATE INDEX core_company_invitation_tenant ON core_company_invitations(tenant_id,created_at DESC);

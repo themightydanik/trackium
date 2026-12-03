@@ -23,4 +23,3 @@ export function readCoreEnvelope(input, operation, audience) {
     return { keyHash:hash(canonical), nonce:normalizedNonce, input:JSON.parse(payload) };
   } catch { throw denied(); }
 }
-

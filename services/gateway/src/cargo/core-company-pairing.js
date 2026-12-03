@@ -45,7 +45,7 @@ export async function manageCoreCompany(pool, origin, identity, operation, input
       const {rows} = await db.query(`SELECT ${ownerFields} FROM core_company_invitations
         WHERE tenant_id=$1 AND origin=$2 AND
           (state='claimed' OR (state IN ('open','pending','approved') AND expires_at>clock_timestamp())
-           OR (state='revoked' AND created_at>now()-interval '30 days'))
+           OR (state='revoked' AND revoked_at>now()-interval '30 days'))
         ORDER BY (state='revoked'),created_at DESC LIMIT 120`, [tenant,origin]);
       return {installations:rows.map(row => ({...row, scopes}))};
     }
@@ -79,7 +79,8 @@ export async function manageCoreCompany(pool, origin, identity, operation, input
       args.push(input.fingerprint);
     }
     const {rows:[row]} = await db.query(`UPDATE core_company_invitations
-      SET state=$4,session_hash=NULL,session_expires_at=NULL
+      SET state=$4,session_hash=NULL,session_expires_at=NULL,
+        revoked_at=CASE WHEN $4='revoked' THEN clock_timestamp() END
       WHERE tenant_id=$1 AND origin=$2 AND id=$3 AND ${condition}
         AND ($4='revoked' OR expires_at>clock_timestamp())
       RETURNING ${ownerFields}`, args);
@@ -108,7 +109,8 @@ export function createCoreCompanyPairing(pool, config, shipments) {
       throw new ApiError(404,'Core operation unavailable');
     query(url,[]);
     if (req.headers.origin || req.headers.cookie || req.headers.authorization ||
-        req.headers.host !== new URL(origin).host) throw denied();
+        req.headers.host !== new URL(origin).host ||
+        (req.headersDistinct?.host?.length ?? 1) !== 1) throw denied();
     if (await takeCustomerRate(pool,'core-company:global',240) === 1) {
       await pool.query("DELETE FROM customer_rate_buckets WHERE window_at<now()-interval '5 minutes'");
       await pool.query('DELETE FROM core_device_request_nonces WHERE expires_at<=now()');

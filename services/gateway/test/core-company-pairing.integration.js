@@ -121,6 +121,19 @@ test('expired, rejected and cancelled company invitations cannot issue sessions'
   const tenant = await company('Fixture Company');
   const session = await customer(tenant,'owner');
   const key = keyPair();
+  for (const action of ['cancel','expire']) {
+    const created = await owner(session,'create');
+    const {invitation} = created.qr_payload;
+    if (action === 'cancel') {
+      assert.equal((await owner(session,'cancel',{id:created.id})).status,200);
+    } else {
+      await pool.query("UPDATE core_company_invitations SET expires_at=now()-interval '1 second' WHERE id=$1",[created.id]);
+    }
+    assert.equal((await core('inspect',{invitation})).status,409);
+    assert.equal((await core('register',signed('register',{
+      tenant_id:tenant,id:created.id,invitation,label:'Fixture Core'
+    },key))).status,409);
+  }
   for (const action of ['cancel','reject','expire']) {
     const created = await owner(session,'create');
     const {invitation} = created.qr_payload;
