@@ -540,8 +540,8 @@
             '<div class="form-actions">' +
             investigationLinks(state,p.shipment_id) +
             action('Evidence details', 'view-proof', p.id) +
-            action('Verify', 'proof-verify', p.id) +
-            action('Export bundle', 'proof-export', p.id) +
+            (state.session?.role === 'viewer' ? '' : action('Verify', 'proof-verify', p.id) +
+              action('Export bundle', 'proof-export', p.id)) +
             (nativeWorkspace && p.publisher_kind === 'local'
               ? action('Export Local Core job', 'local-job', p.id)
               : '') +
@@ -1103,8 +1103,9 @@
           shipmentAssociation(proof) + '<p>' + esc(C.label(proof.event_type)) +
           ' · ' + date(proof.created_at) + '</p>' + provenanceBadge(proof.source_trust) +
           proofJourney(proof) + '<p class="ops-proof-boundary">No blockchain confirmation</p>' +
-          '<div class="form-actions">' + investigationLinks(state,proof.shipment_id) + action('Recheck test evidence', 'integritas-verify', proof.id) +
-          action('Export test evidence', 'integritas-export', proof.id) + '</div>' +
+          '<div class="form-actions">' + investigationLinks(state,proof.shipment_id) +
+          (state.session?.role === 'viewer' ? '' : action('Recheck test evidence', 'integritas-verify', proof.id) +
+            action('Export test evidence', 'integritas-export', proof.id)) + '</div>' +
           '<details class="ops-disclosure"><summary>Technical evidence</summary>' + fields([
             ['Proof ID', proof.id], ['Shipment ID', proof.shipment_id], ['Cargo event ID', proof.event_id], ['Network', proof.network],
             ['Operation ID', proof.operation_id], ['Error', proof.error]

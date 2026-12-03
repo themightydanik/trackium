@@ -14,7 +14,7 @@ import { encodeAovxFrame } from '../src/aovx/frame.js';
 import { persistPacket } from '../src/journal.js';
 import { createIntegritas } from '../src/proofs/integritas.js';
 import { buildCommitment } from '../src/proofs/commitment.js';
-import { createTelemetryService, provisionTenant } from '../src/telemetry/service.js';
+import { createTelemetryService, provisionTenant, issueKey } from '../src/telemetry/service.js';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('TEST_DATABASE_URL required (disposable database)');
@@ -27,7 +27,7 @@ test('evidence timeline is scoped, stable and explicit about provenance', async 
   const db = new pg.Pool({ connectionString: url, options: '-c search_path=' + schema });
   const config = {
     ...readConfig({ DATABASE_URL: url, PUBLIC_ORIGIN: 'http://127.0.0.1', ENABLE_WEB_WORKSPACE: 'true',
-      CUSTOMER_ACCOUNTS_ENABLED: 'true', CUSTOMER_MAIL_PROVIDER: 'local', ACCOUNT_MAIL_DIRECTORY: directory }),
+      INTEGRITAS_MODE: 'test', CUSTOMER_ACCOUNTS_ENABLED: 'true', CUSTOMER_MAIL_PROVIDER: 'local', ACCOUNT_MAIL_DIRECTORY: directory }),
     host: '127.0.0.1', httpPort: 0, tcpPort: 0
   };
   const runtime = createRuntime(db, config, { worker: false });
@@ -157,6 +157,55 @@ test('evidence timeline is scoped, stable and explicit about provenance', async 
     VALUES($1,$2,$3,$4,$5,'live','0x00',$6,$7,$8,$9,$10,$11,2,'submitted')`,
   [minima,tenant,first.id,anchor.id,anchor.sequence,address,commitment.envelope,commitment.canonical,
     commitment.digest,commitment.wire,'timeline-fixture']);
+  const [{sequence:closingSequence,canonical_payload:originalBytes,sha256:originalHash}] = (await db.query(
+    "SELECT sequence,canonical_payload,sha256 FROM cargo_events WHERE shipment_id=$1 AND event_type='operational_status_changed' ORDER BY sequence LIMIT 1",
+    [first.id])).rows;
+  assert.ok(originalBytes.includes('Private closure rationale'));
+  const events = path(first.id)+'/events';
+  const laterPage = '?limit=1&after='+(Number(closingSequence)-1);
+  const restricted = await call(viewer,events+laterPage);
+  assert.equal(restricted.status,200);
+  assert.equal(restricted.body.next_after,Number(closingSequence));
+  assert.deepEqual(Object.keys(restricted.body.events[0]).sort(),
+    ['id','shipment_id','sequence','event_type','event_time','recorded_at','source_trust','payload'].sort());
+  assert.deepEqual(restricted.body.events[0].payload,{from:'active',to:'delivered'});
+  const original = await call(manager,events+laterPage);
+  assert.equal(original.body.events[0].canonical_payload,originalBytes);
+  assert.equal(original.body.events[0].sha256,originalHash);
+  const detail = await call(viewer,path(first.id));
+  assert.equal(detail.status,200);
+  assert.ok(detail.body.checkpoints.length);
+  assert.ok(detail.body.checkpoints.every(row=>!Object.hasOwn(row,'telemetry_event_id')));
+  assert.ok(!Object.hasOwn(detail.body,'head_hash'));
+  const proofPage = path(first.id)+'/proofs?limit=1';
+  const proofDetail = '/v1/proofs/'+minima;
+  const testProof = '/v1/integritas/proofs/'+prepared.id;
+  for (const target of [proofPage,proofDetail,'/v1/integritas/proofs']) {
+    const response = await call(viewer,target);
+    assert.equal(response.status,200);
+    const row = response.body.proofs?.[0] ?? response.body;
+    for (const field of ['canonical_payload','commitment','wire','evidence_sha3_256','operation_id','publisher_address','test_receipt'])
+      assert.ok(!Object.hasOwn(row,field),field);
+  }
+  assert.equal((await call(viewer,proofPage)).body.next_cursor,minima);
+  for (const target of [proofDetail,testProof]) {
+    assert.equal((await call(viewer,target+'/bundle')).status,403);
+    assert.equal((await call(viewer,target+'/verify','POST',{})).status,403);
+    assert.equal((await call(owner,target+'/bundle')).status,200);
+    assert.equal((await call(other,target+'/bundle')).status,404);
+  }
+  assert.equal((await call(viewer,proofDetail+'/local-job')).status,403);
+  const reader = await issueKey(db,tenant,['read']);
+  const readerAuth = {authorization:'Bearer '+reader.token};
+  assert.deepEqual((await call(null,events+laterPage,'GET',undefined,readerAuth)).body,restricted.body);
+  assert.equal((await call(null,proofDetail+'/bundle','GET',undefined,readerAuth)).status,403);
+  const exported = await call(owner,proofDetail+'/bundle');
+  assert.equal(exported.body.proof.wire,commitment.wire);
+  assert.equal(exported.body.records.at(-1).canonical_payload,anchor.canonical_payload);
+  assert.equal((await call(other,events)).status,404);
+  assert.equal((await call(other,proofDetail)).status,404);
+  assert.equal((await call(viewer,path(foreign.id))).status,404);
+
   const initial = await timeline(owner);
   assert.equal(initial.status,200,JSON.stringify(initial.body));
   const anchorItem = initial.body.items.find(item=>item.source_id===anchor.id);
@@ -241,4 +290,10 @@ test('evidence timeline is scoped, stable and explicit about provenance', async 
   assert.equal((await timeline(owner,second.id,'?cursor='+stale.body.next_cursor)).status,409);
   await db.query('DELETE FROM customer_members WHERE account_id=$1',[manager.id]);
   assert.equal((await timeline(manager)).status,404);
+  await db.query('DELETE FROM customer_members WHERE account_id=$1',[viewer.id]);
+  for (const target of [events,proofDetail,testProof+'/bundle']) {
+    const response = await call(viewer,target);
+    assert.ok([401,403,404].includes(response.status));
+    assert.ok(!JSON.stringify(response.body).includes('Private closure rationale'));
+  }
 });
