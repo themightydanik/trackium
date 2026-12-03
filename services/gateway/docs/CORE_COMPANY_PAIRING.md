@@ -238,6 +238,17 @@ for a retry and sign each HTTP attempt with a fresh nonce. For operations
 without idempotency keys, check the resulting state before retrying an
 ambiguous write.
 
+### Disconnect
+
+Send a signed `DELETE /v1/session` with an empty body using the current
+installation session. HTTP 200 with `{"revoked":true}` confirms that Gateway
+revoked the company grant and cleared its session. The owner can see the
+revocation in Settings. Clear the grant and tenant cache locally. Reconnection
+requires a fresh invitation and approval. A repeated request with a revoked
+session returns HTTP 401. After a lost response, a signed renewal can confirm
+whether access still works. If renewal succeeds, retry logout with the new
+session.
+
 ### Errors, retries and concurrency
 
 Errors are JSON objects with an `error` string. Client logic should use status

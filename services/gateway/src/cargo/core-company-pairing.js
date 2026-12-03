@@ -29,6 +29,16 @@ async function audit(db, id, action, actor = null) {
     [id, action, actor]);
 }
 
+async function revokeGrant(db, origin, tenant, id, actor = null) {
+  const {rows:[row]} = await db.query(`UPDATE core_company_invitations
+    SET state='revoked',revoked_at=clock_timestamp(),session_hash=NULL,session_expires_at=NULL
+    WHERE tenant_id=$1 AND origin=$2 AND id=$3 AND state='claimed'
+    RETURNING ${ownerFields}`, [tenant,origin,id]);
+  if (!row) throw unavailable();
+  await audit(db,id,'revoked',actor);
+  return row;
+}
+
 export async function manageCoreCompany(pool, origin, identity, operation, input) {
   if (identity?.role !== 'owner' || identity.demo || !identity.tenant_id)
     throw new ApiError(403, 'Company owner required');
@@ -64,11 +74,12 @@ export async function manageCoreCompany(pool, origin, identity, operation, input
       return {...row, scopes, qr_payload, qr_image:qr.createDataURL(5,20)};
     }
     const id = uuid(input.id);
+    if (operation === 'revoke')
+      return {...await revokeGrant(db,origin,tenant,id,identity.account_id),scopes};
     const transition = {
       cancel: ["state IN ('open','pending','approved')", 'cancelled'],
       reject: ["state='pending' AND key_sha256=$5", 'rejected'],
-      approve: ["state='pending' AND key_sha256=$5", 'approved'],
-      revoke: ["state='claimed'", 'revoked']
+      approve: ["state='pending' AND key_sha256=$5", 'approved']
     }[operation];
     const [condition,state] = transition;
     const args = [tenant,origin,id,state];
@@ -79,11 +90,10 @@ export async function manageCoreCompany(pool, origin, identity, operation, input
       if (operation === 'approve') args.push(identity.account_id);
     }
     const {rows:[row]} = await db.query(`UPDATE core_company_invitations
-      SET state=$4,session_hash=NULL,session_expires_at=NULL,
-        ${operation === 'approve' ? 'approved_account_id=$6, approval_membership_epoch=(SELECT assignment_epoch FROM customer_members WHERE account_id=$6 AND tenant_id=$1),' : ''}
-        revoked_at=CASE WHEN $4='revoked' THEN clock_timestamp() END
+      SET state=$4,session_hash=NULL,session_expires_at=NULL
+        ${operation === 'approve' ? ',approved_account_id=$6, approval_membership_epoch=(SELECT assignment_epoch FROM customer_members WHERE account_id=$6 AND tenant_id=$1)' : ''}
       WHERE tenant_id=$1 AND origin=$2 AND id=$3 AND ${condition}
-        AND ($4='revoked' OR expires_at>clock_timestamp())
+        AND expires_at>clock_timestamp()
       RETURNING ${ownerFields}`, args);
     if (!row) throw unavailable();
     await audit(db,id,state,identity.account_id);
@@ -175,9 +185,7 @@ export function createCoreCompanyPairing(pool, config) {
           if (previous) {
             if (await currentCoreCompanyPrincipal(db,previous.id,tenant,true))
               throw new ApiError(409,'Installation is already connected');
-            await db.query(`UPDATE core_company_invitations SET state='revoked',revoked_at=clock_timestamp(),
-              session_hash=NULL,session_expires_at=NULL WHERE id=$1`,[previous.id]);
-            await audit(db,previous.id,'revoked');
+            await revokeGrant(db,origin,tenant,previous.id);
           }
           const issued = await issue(db,row,'approved');
           await audit(db,id,'claimed');
@@ -227,5 +235,11 @@ export function createCoreCompanyPairing(pool, config) {
       device_activation:config.deviceActivationEnabled === true
     };
   }
-  return {route,authenticate};
+  async function disconnect(identity) {
+    await transaction(pool,identity.tenant_id,db =>
+      revokeGrant(db,origin,identity.tenant_id,identity.id));
+    return {revoked:true};
+  }
+
+  return {route,authenticate,disconnect};
 }

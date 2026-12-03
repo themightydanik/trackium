@@ -61,8 +61,8 @@ export function createCargoApi({
         // Raw tracker binding remains an operator/physical enrollment concern.
         const logistics = /^\/v1\/(?:shipments|devices|routes|geocoding|proofs|proof-publisher|integritas|notifications|simulations|simulated-devices)(?:\/|$)/.test(path);
         const deviceInventory = req.method === 'GET' && path === '/v1/aovx/devices';
-        const sessionStatus = req.method === 'GET' && path === '/v1/session';
-        if (!coreCompany || !(logistics || deviceInventory || sessionStatus || path.startsWith('/v1/account/')))
+        const coreSession = path === '/v1/session' && ['GET','DELETE'].includes(req.method);
+        if (!coreCompany || !(logistics || deviceInventory || coreSession || path.startsWith('/v1/account/')))
           throw new ApiError(404,'not found');
       }
       if (path === '/internal/aovx/packets') {
@@ -345,6 +345,10 @@ export function createCargoApi({
             ...(integritas && { integritas_proofs: true })
           });
         if (req.method === 'DELETE') {
+          if (identity.kind === 'core-company') {
+            requireEmptyRequestBody(req);
+            return reply(res,200,await coreCompany.disconnect(identity));
+          }
           if (identity.customer) {
             await pool.query('DELETE FROM customer_sessions WHERE id=$1', [identity.id]);
             accounts.clear(res);

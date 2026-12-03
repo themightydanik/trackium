@@ -252,3 +252,46 @@ test('expired, rejected and cancelled company invitations cannot issue sessions'
     assert.equal((await core('claim',signed('claim',target,key))).status,409);
   }
 });
+
+test('signed Core logout revokes the installation grant and blocks renewal', async t => {
+  const origin = 'https://gateway.example.test';
+  const {pool,company,customer,owner,signed,core,logistics,post} = await coreCompanyFixture(t,origin);
+  const tenant = await company('Disconnect fixture');
+  const browser = await customer(tenant,'owner');
+  const key = keyPair();
+  const created = await owner(browser,'create');
+  const binding = {id:created.id,tenant_id:tenant};
+  const invitation = created.qr_payload.invitation;
+  const pending = await core('register',signed('register',{...binding,invitation,label:'Dispatch tablet'},key));
+  assert.equal((await owner(browser,'approve',{id:binding.id,fingerprint:pending.fingerprint})).status,200);
+  const grant = await core('claim',signed('claim',{...binding,invitation},key));
+  assert.equal(grant.status,201);
+  assert.equal((await logistics(grant,key,'GET','/v1/session')).status,200);
+
+  assert.equal((await logistics(grant,keyPair(),'DELETE','/v1/session')).status,401);
+  const disconnected = await logistics(grant,key,'DELETE','/v1/session');
+  assert.equal(disconnected.status,200);
+  assert.equal(disconnected.revoked,true);
+  const {rows:[stored]} = await pool.query(
+    'SELECT state,revoked_at,session_hash,session_expires_at FROM core_company_invitations WHERE id=$1',[grant.id]);
+  assert.equal(stored.state,'revoked');
+  assert.ok(stored.revoked_at);
+  assert.equal(stored.session_hash,null);
+  assert.equal(stored.session_expires_at,null);
+  assert.equal((await logistics(grant,key,'GET','/v1/shipments')).status,401);
+  assert.equal((await core('renew',signed('renew',binding,key))).status,401);
+  assert.equal((await logistics(grant,key,'DELETE','/v1/session')).status,401);
+
+  const listing = await owner(browser,'list');
+  assert.equal(listing.installations.find(row => row.id === grant.id).state,'revoked');
+  const {rows:revocations} = await pool.query(
+    "SELECT account_id FROM core_company_pairing_audit WHERE invitation_id=$1 AND action='revoked'",[grant.id]);
+  assert.deepEqual(revocations,[{account_id:null}]);
+
+  const cookieHeaders = {origin,'sec-fetch-site':'same-origin','x-trackium-client':'cargo-v2',
+    cookie:'trk_account='+browser.raw,'x-csrf-token':browser.csrf};
+  const browserLogout = await post('/v1/session',undefined,cookieHeaders,'DELETE');
+  assert.equal(browserLogout.status,200);
+  assert.equal(browserLogout.revoked,true);
+  assert.equal((await owner(browser,'list')).status,401);
+});
