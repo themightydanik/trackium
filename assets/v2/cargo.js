@@ -988,6 +988,7 @@
     const label = phase === 'offline' ? 'Offline' : phase === 'reconnecting' ? 'Reconnecting' :
       phase === 'unavailable' ? 'Gateway unavailable' : phase === 'expired' ? 'Session expired' :
       !connected ? 'Signed out' : stale ? 'Stale snapshot' : loading ? 'Checking Gateway' : 'Gateway snapshot';
+    status.closest('.lite-session-status').dataset.attention = String(!connected || Boolean(stale) || loading);
     if (status.textContent !== label) status.textContent = label;
     const freshness = $('#dispatch-freshness');
     if (freshness) {
@@ -1019,8 +1020,11 @@
       }
       if (candidate !== cursor) parent.insertBefore(candidate, cursor);
       cursor = candidate.nextSibling;
-      if (candidate.nodeType === Node.ELEMENT_NODE && candidate.matches('[data-planner-coordinate],[data-planner-truck],[data-planner-name],[data-planner-condition],#planner-shipment-name') &&
-          candidate.value !== next.value) candidate.value = next.value;
+      if (candidate.nodeType === Node.ELEMENT_NODE && candidate.matches('[data-planner-coordinate],[data-planner-truck],[data-planner-name],[data-planner-condition],#planner-shipment-name')) {
+        // Keep model-owned fields comparable on the next render, even after typing.
+        if (candidate.defaultValue !== next.defaultValue) candidate.defaultValue = next.defaultValue;
+        if (candidate.value !== next.value) candidate.value = next.value;
+      }
       if (candidate.isEqualNode(next)) continue;
       if (candidate.nodeType !== Node.ELEMENT_NODE) {
         candidate.nodeValue = next.nodeValue;
@@ -1053,11 +1057,48 @@
     const account = server.state.account;
     const heading = template.content.querySelector('.page-heading');
     const extra = document.createElement('template');
-    if (account && current === 'devices' && customerScreen !== 'pairing')
+    if (account && current === 'devices' && customerScreen !== 'pairing') {
       extra.innerHTML = TrackiumCustomer.deviceActivation(account) + TrackiumCustomer.aovxEnrollment(account);
-    if (account && current === 'settings')
+      if (lite && extra.content.childElementCount) {
+        const shortcut = document.createElement('a');
+        shortcut.className = 'button secondary mobile-enrollment-link';
+        shortcut.href = '#devices';
+        shortcut.dataset.settingsJump = 'device-enrollment';
+        shortcut.textContent = 'Add or activate a tracker';
+        const enrollment = extra.content.querySelector('h2');
+        enrollment.id = shortcut.dataset.settingsJump;
+        enrollment.tabIndex = -1;
+        for (const panel of [...extra.content.children]) template.content.append(panel);
+        extra.content.append(shortcut);
+      }
+    }
+    if (account && current === 'settings') {
       extra.innerHTML = TrackiumCustomer.company(account,
         companyMembersTenant === account.tenant_id ? companyMembers : null) + TrackiumCustomer.applications(account);
+      if (lite) {
+        const shortcuts = document.createElement('nav');
+        shortcuts.className = 'mobile-settings-sections';
+        shortcuts.setAttribute('aria-label', 'Settings sections');
+        for (const [label, section] of [
+          ['Company', extra.content.querySelector('.customer-access h2')],
+          ['Access', extra.content.querySelector('#company-members summary')],
+          ['Applications', extra.content.querySelectorAll('.customer-access h2')[1]],
+          ['Appearance', template.content.querySelector('[aria-label="Appearance"] h2')],
+          ['Notifications', template.content.querySelector('[aria-label="Notifications"] h2')]
+        ]) {
+          if (!section) continue;
+          section.id = 'mobile-settings-' + label.toLowerCase();
+          section.tabIndex = -1;
+          const button = document.createElement('button');
+          button.className = 'button secondary';
+          button.type = 'button';
+          button.dataset.settingsJump = section.id;
+          button.textContent = label;
+          shortcuts.append(button);
+        }
+        extra.content.prepend(shortcuts);
+      }
+    }
     heading.after(extra.content);
     return template;
   }
@@ -1639,6 +1680,24 @@
       handlePlanner(target);
       return;
     }
+    if (target?.hasAttribute('data-mobile-filters')) {
+      const view = (serverViews[page()] ||= {});
+      view.filtersOpen = !view.filtersOpen;
+      render(true);
+      $('[data-mobile-filters]')?.focus();
+      return;
+    }
+    if (target?.dataset.detailJump) {
+      const section = document.getElementById(target.dataset.detailJump);
+      if (section?.closest('#detail-dialog')) section.focus();
+      return;
+    }
+    if (target?.dataset.inspectorJump || target?.dataset.settingsJump) {
+      event.preventDefault();
+      const heading = document.getElementById(target.dataset.inspectorJump || target.dataset.settingsJump);
+      if (heading?.closest(target.dataset.inspectorJump ? '#fleet-inspector' : '#main')) heading.focus();
+      return;
+    }
     if (target?.dataset.inspectorNext) {
       const anchor = document.getElementById(target.dataset.inspectorNext);
       const control = anchor?.matches('button') ? anchor : anchor?.querySelector('button');
@@ -1761,7 +1820,7 @@
         if (lite && serverAction === 'shipment-events' && page() === 'map' &&
             serverViews.map?.shipment === id) {
           const view = (serverViews.events ||= {});
-          Object.assign(view,{eventShipment:id,query:'',filter:'all',sort:'event_time',order:'desc',scroll:0});
+          Object.assign(view,{eventShipment:id,query:'',filter:'all',eventKind:'',sort:'event_time',order:'desc',scroll:0});
           location.hash = 'events';
           return;
         }
@@ -2452,6 +2511,12 @@
       const id = event.target.id;
       render();
       document.getElementById(id).focus();
+      return;
+    }
+    if (event.target.id === 'event-kind' && lite && page() === 'events') {
+      (serverViews.events ||= {}).eventKind = event.target.value;
+      render(true);
+      $('#event-kind')?.focus();
       return;
     }
     if (event.target.id === 'server-filter') {

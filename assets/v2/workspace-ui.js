@@ -177,7 +177,7 @@
       settings: state.session.customer ? 'Company settings' : 'Gateway settings'
     }[page] +
     '</h1><p>' +
-    (isLite() ? (['map','dashboard','events','proofs'].includes(page) ? '' : 'Gateway snapshot') : state.updated
+    (isLite() ? '' : state.updated
       ? 'Observed ' + date(state.updated) + ' · loaded snapshot, not a live stream'
       : 'Waiting for an authenticated observation') +
     '</p></div>' +
@@ -201,11 +201,16 @@
       )
     ];
     return (
-      '<div class="toolbar ux-filter"><label class="search-field" for="server-search"><span>Search loaded ' +
+      '<div class="toolbar ux-filter"' + (isLite() ? ' data-filters-open="' + Boolean(view.filtersOpen) + '"' : '') +
+      '><label class="search-field" for="server-search"><span>Search loaded ' +
       esc(page) +
       '</span><input id="server-search" class="text-input" type="search" value="' +
       q +
-      '" placeholder="Name, identifier or status" autocomplete="off"></label><label>Filter<select id="server-filter" class="text-input">' +
+      '" placeholder="Name, identifier or status" autocomplete="off"></label>' +
+      (isLite() ? '<button type="button" class="button secondary mobile-filter-toggle" data-mobile-filters aria-controls="register-filters" aria-expanded="' +
+        Boolean(view.filtersOpen) + '">Filters &amp; sort' + (view.filter && view.filter !== 'all' || view.eventKind ? ' · applied' : '') +
+        '</button>' : '') +
+      '<div id="register-filters" class="register-filters"><label>Filter<select id="server-filter" class="text-input">' +
       options
         .map(
           (v) =>
@@ -249,7 +254,12 @@
         .join('') +
       '</select></label><label>Order<select id="server-order" class="text-input"><option value="asc">Ascending</option><option value="desc" ' +
       (view.order === 'desc' ? 'selected' : '') +
-      '>Descending</option></select></label><small>Only the returned snapshot is searched and sorted.</small></div>'
+      '>Descending</option></select></label>' +
+      (page === 'events' && isLite() ? '<label>Event category<select id="event-kind" class="text-input">' +
+        Object.entries(eventKinds).map(([kind,label]) => '<option value="' + kind + '"' +
+          ((view.eventKind || '') === kind ? ' selected' : '') + '>' + label + '</option>').join('') +
+        '</select></label>' : '') +
+      '</div><small>Only the returned snapshot is searched and sorted.</small></div>'
     );
   }
   const matches = (r, view) => {
@@ -361,7 +371,7 @@
     return '<article class="panel server-content server-shipment shipment-registry-record" data-view-key="shipment:' +
       esc(shipment.id) + '"><div class="server-shipment-heading"><span class="ops-glyph">' + glyph('shipments') +
       '</span><h2>' + esc(shipment.name) + '</h2>' + badge(shipment.status) +
-      (shipment.archived_at ? badge('Archived') : '') + '</div><p>' + esc(device?.registry.label || 'Device outside this page') +
+      (shipment.archived_at ? badge('Archived') : '') + '</div><p>' + esc(device?.registry.label || (shipment.device_id ? 'Assigned device · details unavailable' : 'No device assigned')) +
       '</p>' + (stops.length ? '<p>' + esc(stops[0].name) + ' → ' + esc(stops.at(-1).name) + '</p>' : '') +
       '<p><small>' + (shipment.created_at ? 'Created ' + date(shipment.created_at) : '') +
       (shipment.updated_at ? ' · Updated ' + date(shipment.updated_at) : '') + '</small></p>' +
@@ -383,7 +393,7 @@
       badge(s.status) + (s.archived_at ? badge('Archived') : '') +
       provenanceBadge(s.source_trust) +
       '</div><p>' +
-      '<span class="freight-device">' + glyph('devices') + esc(device?.registry.label || s.device_id) + '</span>' +
+      '<span class="freight-device">' + glyph('devices') + esc(device?.registry.label || (lite ? (s.device_id ? 'Assigned device · details unavailable' : 'No device assigned') : s.device_id)) + '</span>' +
       '</p>' + issues.map(issue => '<p class="ops-alert">' + esc(issue) + '</p>').join('') +
       (lite ? '</div><div class="freight-checkpoints">' : '') +
       (stops.length ? '<label class="ops-progress">Checkpoint progress · ' + visited + ' / ' + stops.length +
@@ -434,10 +444,11 @@
             provenanceBadge(p.trust) +
             '<small class="cell-note">' +
             (d.registry.identity_kind === 'physical' && !e ? 'Awaiting a decoded observation' : observationTime(e)) +
-            (radio ? '<br>' + radio.displayState + ' ' + C.radioLabel(radio.position.source) + ' position · unverified' : '') +
+            (radio ? '<br>' + radio.displayState + ' ' + C.radioLabel(radio.position.source) + ' position · unverified · ' +
+              esc(radio.position.accuracy_m) + ' m accuracy radius' : '') +
             (d.registry.identity_kind === 'physical' ? (position
               ? '<br>Last known fix · unverified · ' + esc(position.occurred_at)
-              : radio ? '' : d.registry.serial && d.registry.enabled !== false ? '<br>Waiting for GPS' : '<br>Current position unavailable') : '') +
+              : radio ? '' : d.registry.serial && d.registry.enabled !== false ? '<br>No eligible GNSS fix' : '<br>Current position unavailable') : '') +
             '</small></td><td data-label="Details">' +
             action('Device details', 'view-device', d.registry.id) +
             '</td></tr>'
@@ -491,7 +502,7 @@
     return action('Open on Fleet Map','map-entry',id) + evidenceLink(state,id);
   }
   function shipmentAssociation(record) {
-    return '<p>Shipment · ' + esc(record.shipmentName ||
+    return '<p class="record-shipment">Shipment · ' + esc(record.shipmentName ||
       (record.shipment_id ? 'Linked record outside this snapshot' : 'No explicit association')) + '</p>';
   }
   function evidenceScope(state, type) {
@@ -500,9 +511,18 @@
       'Up to 50 Minima records per loaded shipment and 50 Integritas records when available.';
     const count = state.data.shipments.length;
     return '<p class="evidence-scope">Loaded snapshot · ' + count +
-      (count === 1 ? ' shipment. ' : ' shipments. ') + limit + more + ' The register may omit other records.</p>' +
-      '<p class="evidence-scope">Snapshot loaded · ' + date(state.updated) +
-      (type === 'proofs' ? '. Publication and integrity status come from stored records and separate checks.' : '.') + '</p>';
+      (count === 1 ? ' shipment' : ' shipments') + ' · Page-bounded</p>' +
+      '<details class="evidence-scope"><summary>Limits and last refresh</summary><p>' + limit + more +
+      '</p><p>Snapshot loaded · ' + date(state.updated) +
+      (type === 'proofs' ? '. Publication and integrity status come from stored records and separate checks.' : '.') + '</p></details>';
+  }
+  const eventKinds = {'':'All categories',alert:'Warnings',observation:'Device observations',
+    decision:'Operational decisions',record:'Shipment records'};
+  function eventKind(event) {
+    if (isAlert(event)) return 'alert';
+    if (event.event_type === 'telemetry_recorded') return 'observation';
+    if (event.event_type === 'operational_status_changed') return 'decision';
+    return 'record';
   }
   function evidenceEventProvenance(event) {
     if (isAlert(event)) return 'Cargo alert';
@@ -530,7 +550,7 @@
             esc(C.label(p.commitment?.event_type || 'Proof')) +
             '</h2>' +
             badge(isLite() ? (p.mode === 'test' ? 'Minima · TEST_ONLY' : 'Minima commitment') : 'minima_native · ' + p.mode, 'synthetic') +
-            '</div><h3>' +
+            '</div>' + (isLite() ? '<p class="proof-stage-label">Publication</p>' : '') + '<h3>' +
             esc(isLite() ? root.TrackiumEvidenceTimeline.publication(p) : stateLabel(p)) +
             '</h3><p>Reported confirmations ' +
             value(p.confirmations) +
@@ -546,6 +566,7 @@
               fields([['Proof ID',p.id],['Shipment ID',p.shipment_id],['TxPoW',p.txpow_id]]) + '</details>' :
               '<p>' + (p.txpow_id ? 'TxPoW ' + esc(p.txpow_id) : 'No blockchain TXID') +
               '</p><p>Shipment ' + esc(p.shipment_id || 'Not reported') + '</p>') +
+            (isLite() ? '<p class="proof-stage-label">Independent integrity check</p>' : '') +
             (verificationEvidence[p.id]
               ? '<p class="verification-evidence">Integrity check against configured node: ' +
                 esc(verificationEvidence[p.id].result.verified ? 'passed' : 'not verified') +
@@ -655,7 +676,8 @@
         '<div class="dispatch-row-actions">' + provenanceBadge(shipment.source_trust) +
         action('Open on Fleet Map','map-entry',shipment.id) + '</div></article>').join('') +
         (attention.length > 6 ? '<p>Showing 6 of ' + attention.length + ' flagged shipments in this snapshot.</p>' : '') :
-        '<p>No Cargo attention flags in the loaded snapshot.</p>'), 'dispatch-board');
+        '<p>No Cargo attention flags in the loaded snapshot.</p>' +
+        '<a class="button secondary mobile-dispatch-entry" href="#shipments">Find a shipment</a>'), 'dispatch-board');
     const activity = panel('Recent Cargo activity',
       '<p>Up to 5 loaded Cargo events. The organization’s history may include other records.</p>' +
       (orderedEvents.length ? '<ol class="dispatch-feed">' + orderedEvents.slice(0,5).map(event => {
@@ -667,8 +689,15 @@
           '</div>' + (shipment ? action('Open on Fleet Map','map-entry',shipment.id) : '') + '</li>';
       }).join('') + '</ol>' : '<p>No Cargo events loaded in this snapshot.</p>') +
       '<a class="text-link" href="#events">Open Events</a>', 'dispatch-activity');
+    const recentlyChanged = shipments.filter(shipment => timestamp(shipment.updated_at))
+      .sort((a,b) => timestamp(b.updated_at) - timestamp(a.updated_at) || byId(a,b)).slice(0,3);
+    const changed = recentlyChanged.length ? panel('Recently changed shipments',
+      recentlyChanged.map(shipment => '<article class="dispatch-record"><h3>' + esc(shipment.name) +
+        '</h3><time datetime="' + esc(shipment.updated_at) + '">' + date(shipment.updated_at) +
+        '</time>' + action('Open on Fleet Map','map-entry',shipment.id) + '</article>').join(''),
+      'mobile-dispatch-changes') : '';
     return '<div class="dispatch-overview">' + scope + '<div class="dispatch-stage">' + board + activity +
-      '</div><nav class="dispatch-links" aria-label="Dispatch workspace">' +
+      '</div>' + changed + '<nav class="dispatch-links" aria-label="Dispatch workspace">' +
       '<a class="button secondary" href="#map">Open Fleet Map</a>' +
       '<a class="button secondary" href="#shipments">Browse Shipments</a></nav></div>';
   }
@@ -868,12 +897,16 @@
         '<h3 id="fleet-next-heading">Next action</h3><button type="button" class="button primary" data-inspector-next="' +
         esc(next.id) + '">' + esc(next.label) + '</button></section>' : stale
           ? '<p role="status">Activity and completion are out of sync. Refresh completion to see the next action.</p>' : '') +
+      '<div class="mobile-inspector-sections" role="group" aria-label="Shipment sections">' +
+        '<button class="button secondary" type="button" data-inspector-jump="fleet-route-heading">Route</button>' +
+        (view.operations ? '<button class="button secondary" type="button" data-inspector-jump="fleet-issues-heading">Operations</button>' : '') +
+        '<button class="button secondary" type="button" data-inspector-jump="fleet-history-heading">History</button></div>' +
       '<div class="fleet-context-actions shipment-investigation">' +
         action('Shipment events','shipment-events',selected.id) +
         (linked ? action('Assigned device details','view-device',linked.registry.id) : '') + '</div>' +
       (!observation && !radio ?
         '<p class="shipment-observation-note">No eligible location in this snapshot. Checkpoint reports are separate from device observations.</p>' : '') +
-      '<section class="inspector-section" data-view-key="inspector-route" aria-labelledby="fleet-route-heading"><h3 id="fleet-route-heading">Route and checkpoints</h3>' +
+      '<section class="inspector-section" data-view-key="inspector-route" aria-labelledby="fleet-route-heading"><h3 id="fleet-route-heading" tabindex="-1">Route and checkpoints</h3>' +
       '<div class="fleet-context-actions">' +
         (!selected.archived_at && planner.allowed(state.session) ?
           '<button type="button" class="button" data-planner="' +
@@ -888,9 +921,9 @@
         ? shipmentDisclosure('Route editing options','<button type="button" class="button secondary" data-planner="blank">Start blank route</button>') : '') +
       routeHistory + '</section>' +
       (view.operations ? '<section class="inspector-section" data-view-key="inspector-issues" aria-labelledby="fleet-issues-heading">' +
-        '<h3 id="fleet-issues-heading">Issues and completion</h3>' + (activity.panel || '') +
+        '<h3 id="fleet-issues-heading" tabindex="-1">Issues and completion</h3>' + (activity.panel || '') +
         operations.completionPanel(view.operations) + '</section>' : '') +
-      '<section class="inspector-section" data-view-key="inspector-history" aria-labelledby="fleet-history-heading"><h3 id="fleet-history-heading">History and details</h3>' +
+      '<section class="inspector-section" data-view-key="inspector-history" aria-labelledby="fleet-history-heading"><h3 id="fleet-history-heading" tabindex="-1">History and details</h3>' +
       (view.investigationOrigin ? '<p><a class="button secondary" href="#' + view.investigationOrigin +
         '">Return to ' + (view.investigationOrigin === 'events' ? 'Events' : 'Proofs') + '</a></p>' : '') +
       root.TrackiumEvidenceTimeline.render(view.evidence) + (activity.history || '') +
@@ -1001,7 +1034,7 @@
         );
     if (page === 'shipments')
       body =
-        search(page, view, d) +
+        '<div class="shipment-register">' + search(page, view, d) +
         '<div class="toolbar freight-toolbar"><strong>Shipment manifest</strong>' +
         (isLite() && state.session.customer ? '<label for="shipment-workspace-filter">Shipment view</label>' +
           '<select id="shipment-workspace-filter" class="text-input">' +
@@ -1018,23 +1051,25 @@
         (d.shipments.filter((s) => matches(s, view)).length
           ? ''
           : empty(
-              'No matching shipments',
-              'Change the loaded-snapshot filters or refresh the Gateway.'
-            ));
+              d.shipments.length ? 'No matching shipments' : 'No shipments in this view',
+              d.shipments.length ? 'Change the loaded-snapshot filters or refresh the Gateway.' :
+                'Choose a different shipment view or create a shipment if your role allows it.'
+            )) + '</div>';
     if (page === 'shipments') body += C.pagination('shipments', state);
     if (page === 'devices')
       body =
         search(page, view, d) +
         panel(
           state.session?.customer && (!state.session.demo || state.session.pilot) ? 'My Devices' : 'Device inventory',
-          '<div class="toolbar"><p>Latest reported samples with measurement time and provenance.</p>' +
+          (!isLite() || can('simulate') && state.session.simulation_enabled
+            ? '<div class="toolbar"><p>Latest reported samples with measurement time and provenance.</p>' +
             action(
               'Create simulator identity',
               'device',
               '',
               !can('simulate') || !state.session.simulation_enabled
             ) +
-            '</div>' +
+            '</div>' : '') +
             deviceTable(selected(d.devices, view, 'label'))
         ) +
         (d.devices.filter((x) => matches(x.registry, view)).length
@@ -1048,11 +1083,12 @@
           physical.map(device => '<p>' + esc(device.registry.label) + '</p>' +
             (device.status?.aovx_binding_active ? action('Revoke tracker binding','aovx-revoke',device.registry.id) :
               '<p>No active tracker binding.</p>')).join('')) : '';
-      body = revoke + '<dl class="fleet-counters" aria-label="Loaded device inventory">' +
+      body = '<details class="device-inventory-scope"><summary>Loaded devices · ' + d.devices.length + '</summary>' +
+        '<dl class="fleet-counters" aria-label="Loaded device inventory">' +
         [['Registered on this page', d.devices.length, 'devices'], ['Physical identities', physical.length, 'shipments'],
          ['Eligible reported fixes', reported.length, 'map']].map(([label, n, icon]) =>
            '<div><span class="ops-glyph">' + glyph(icon) + '</span><dt>' + label + '</dt><dd>' + n + '</dd></div>'
-         ).join('') + '</dl>' + body;
+         ).join('') + '</dl></details>' + body + revoke;
     }
     if (page === 'devices') body += C.pagination('devices', state);
     if (page === 'map' && isLite()) body = mapWorkspace(d, view, state);
@@ -1082,9 +1118,12 @@
     const withShipmentName = record => ({...record,shipmentName:shipmentNames.get(record.shipment_id)});
     if (page === 'events') {
       const events = isLite() ? d.events.map(withShipmentName) : d.events;
+      const loadedTestEvidence = new Set(arr(d.integritas?.proofs).filter(proof => proof.shipment_id && proof.event_id)
+        .map(proof => proof.shipment_id + ':' + proof.event_id));
       const scoped = isLite() && view.eventShipment;
       const scopedShipment = scoped && shipmentNames.get(scoped);
-      const rows = selected(scoped ? events.filter(event => event.shipment_id === scoped) : events, view, 'event_time');
+      const rows = selected(events.filter(event => (!scoped || event.shipment_id === scoped) &&
+        (!isLite() || !view.eventKind || eventKind(event) === view.eventKind)), view, 'event_time');
       const eventFilters = search(page,view,{...d,events});
       body = (scoped ? '<div class="shipment-event-scope"><p>Shipment · <strong>' +
         esc(scopedShipment || 'Outside this shipment page') + '</strong></p><div class="form-actions">' +
@@ -1102,11 +1141,15 @@
           (rows.length ? '<ol class="ux-timeline event-register">' + rows.map(e => {
             const checkpoint = isLite() && eventCheckpoint(e,d.shipments.find(s=>s.id===e.shipment_id),state.session);
             return '<li data-view-key="event:' + esc(e.id) + '" class="' + (isAlert(e) ? 'ops-event-alert' : 'ops-event') +
+            (isLite() ? ' evidence-event-' + eventKind(e) : '') +
             '"><span class="ops-glyph">' + glyph('events') + '</span><div class="section-title"><h3>' +
             esc(eventName(e)) + '</h3>' + (isLite() ? badge(evidenceEventProvenance(e)) : provenanceBadge(e.source_trust)) +
-            '</div>' + (isLite() ? shipmentAssociation(e) :
+            '</div>' + (isLite() ? shipmentAssociation(e) + '<p class="record-category">' +
+              (eventKind(e) === 'record' ? 'Shipment record' : eventKinds[eventKind(e)]) + '</p>' :
               '<p>' + esc(shipmentNames.get(e.shipment_id) || e.shipment_id) + '</p>') +
             (e.severity ? '<p>Severity · ' + esc(e.severity) + '</p>' : '') +
+            (isLite() && loadedTestEvidence.has(e.shipment_id + ':' + e.id) ?
+              '<p>' + badge('Linked Integritas · TEST_ONLY', 'synthetic') + '</p>' : '') +
             '<time>' + cargoEventTime(e) + '</time>' +
             (isLite() && e.recorded_at ? '<p>Recorded · ' + date(e.recorded_at) + '</p>' : '') +
             (isLite() ? '<p>Source trust · ' + esc(e.source_trust || 'unknown') + '</p>' :
@@ -1159,7 +1202,7 @@
       const controls = state.nativeWorkspace ? old().querySelector('section.panel.server-content') : null;
       body +=
         (state.nativeWorkspace ? '' : '<h2>Native Minima proof history · read-only</h2>') +
-        '<div class="notice"><p>Submission, chain inclusion and physical sensor authenticity are different claims. Gateway confirmation is a past observation; Verify performs a fresh reader check. Test receipts are not blockchain transactions.</p></div>' +
+        '<details class="ops-disclosure evidence-scope"><summary>How to read proof status</summary><p>Gateway confirmation records a past publication observation. Verify performs a fresh integrity check. Neither establishes physical sensor authenticity. Test receipts are not blockchain transactions.</p></details>' +
         (isLite() ? '' : search(page, view, d)) +
         proofCards(selected(searchableMinima, view, 'created_at'), state.nativeWorkspace,state) +
         (!searchableMinima.some(p => matches(p,view))
@@ -1309,7 +1352,7 @@
   function physicalDeviceLab(id, suppressUnverifiedMap) {
     const now = new Date(Math.ceil(Date.now() / 60000) * 60000);
     const yesterday = new Date(now - 86400000);
-    return '<div data-device-lab>' + panel('Physical Device Lab',
+    return '<div data-device-lab id="physical-device-lab" tabindex="-1" aria-label="Physical Device Lab">' + panel('Physical Device Lab',
       '<div class="lab-signal-flow" aria-label="Device observation path"><span>' + glyph('devices') +
       'Tracker</span><span>' + glyph('events') + 'Gateway receipt</span><span>' + glyph('map') +
       'Measurement history</span></div>' +
@@ -1456,6 +1499,11 @@
       title = d.registry.label;
       const latest = d.history?.events?.[0];
       body =
+        (isLite() ? '<nav class="device-detail-shortcuts" aria-label="Device history shortcuts">' +
+          '<button type="button" class="button secondary" data-detail-jump="device-history-title">Observation history</button>' +
+          (d.registry.identity_kind === 'physical' && !data.nativeWorkspace ?
+            '<button type="button" class="button secondary" data-detail-jump="physical-device-lab">GNSS and radio diagnostics</button>' : '') +
+          '</nav>' : '') +
         fields([
           ['Identifier', d.registry.id],
           ...(d.registry.serial ? [['Serial number', d.registry.serial]] : []),

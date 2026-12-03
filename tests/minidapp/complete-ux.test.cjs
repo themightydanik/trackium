@@ -107,7 +107,7 @@ test('empty, unpaired, unauthorized, offline and expired states clear tenant evi
   }
   const empty = await fixturePage(320, 'light', { empty: true });
   await navigate(empty.page, 'shipments');
-  await empty.page.getByRole('heading', { name: 'No matching shipments' }).waitFor();
+  await empty.page.getByRole('heading', { name: 'No shipments in this view' }).waitFor();
   await empty.context.close();
   for (const scenario of ['offline', 'phase']) {
     const source = {};

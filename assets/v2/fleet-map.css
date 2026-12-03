@@ -491,3 +491,273 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
     display: none;
   }
 }
+
+/* Phone workspace keeps the existing navigation, route and evidence controls. */
+.mobile-inspector-sections,
+.mobile-settings-sections,
+.mobile-dispatch-changes { display: none; }
+
+@media (max-width: 760px) {
+  .lite-workspace:not(.lite-guest) .topbar {
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr);
+    grid-template-areas: "menu status";
+    align-items: center;
+    gap: .25rem .5rem;
+    height: auto;
+    min-block-size: 56px;
+    padding: .3rem var(--lite-gutter);
+  }
+  .lite-workspace:not(.lite-guest) .topbar .breadcrumb { grid-area: menu; min-inline-size: 0; }
+  .lite-workspace:not(.lite-guest) #breadcrumb {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .lite-workspace :is(#menu-toggle,#nav-close) {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+  .lite-workspace:not(.lite-guest) .topbar-actions {
+    grid-area: status;
+    justify-content: flex-end;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem .55rem;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  .lite-workspace .lite-session-status {
+    inline-size: auto;
+    grid-template-rows: auto;
+    overflow-wrap: anywhere;
+  }
+  .lite-workspace .lite-session-status[data-attention="false"] > span:last-child {
+    font-size: .75rem;
+  }
+  .lite-workspace #demo-toggle {
+    min-block-size: 44px;
+    padding-inline: .55rem;
+    border-radius: var(--tc-radius-control);
+  }
+  .lite-workspace .lite-company-context:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: center;
+    gap: .15rem .5rem;
+    padding-block: .3rem;
+  }
+  .lite-workspace #lite-company-role { grid-column: 1; }
+  .lite-workspace .lite-company-context a {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 44px;
+    max-inline-size: min(34vw, 10rem);
+  }
+  .lite-workspace #sidebar {
+    inset: auto 0 0;
+    width: 100%;
+    max-block-size: calc(100dvh - 16px);
+    box-sizing: border-box;
+    border-radius: var(--tc-radius-sheet) var(--tc-radius-sheet) 0 0;
+    padding: .75rem max(1rem, env(safe-area-inset-right))
+      calc(1rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+    transform: translateY(100%);
+    overflow: auto;
+  }
+  .lite-workspace #sidebar.open { transform: translateY(0); }
+  .lite-workspace #sidebar #navigation {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(min(100%, 8rem),1fr));
+    gap: .35rem;
+  }
+  .lite-workspace #sidebar .nav-item {
+    min-block-size: 48px;
+    margin: 0;
+    border: 1px solid var(--tc-outline-subtle);
+    border-radius: var(--tc-radius-control);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .lite-workspace #sidebar .nav-item.active::before { display: none; }
+  .lite-workspace #sidebar .nav-item[aria-current] { border-color: var(--tc-accent); }
+  .lite-workspace #sidebar .brand { padding-block-end: .7rem; }
+  .lite-workspace #sidebar .nav-label { margin-block: .5rem; }
+  .lite-workspace #nav-close { inset-block-start: .35rem; }
+  .lite-workspace #main .page-heading {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: .5rem;
+    align-items: center;
+    margin-block-end: .65rem;
+  }
+  .lite-workspace #main .page-heading h1 {
+    font-size: clamp(1.35rem, 5vw, 1.8rem);
+    margin: .2rem 0;
+  }
+  .lite-workspace #main :is(.button,.text-input,select) { min-block-size: 44px; }
+  .lite-workspace #main :is(.button,summary) { white-space: normal; overflow-wrap: anywhere; }
+  .lite-workspace .ux-filter {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: .5rem;
+  }
+  .lite-workspace .ux-filter :is(.search-field,small) { grid-column: 1 / -1; }
+  .lite-workspace .ux-filter :is(label,select) { min-inline-size: 0; }
+  .lite-workspace .dispatch-overview { display: flex; flex-direction: column; gap: .65rem; }
+  .lite-workspace .dispatch-stage { order: -1; margin-block: 0; }
+  .lite-workspace .mobile-dispatch-changes { display: block; }
+  .lite-workspace .dispatch-record > time { display: block; margin-block-end: .35rem; }
+  .lite-workspace :is(.freight-actions,.shipment-registry-record) [data-server-action="map-entry"] {
+    background: var(--tc-button-primary-bg);
+    color: var(--tc-button-primary-text);
+    border-color: var(--tc-button-primary-bg);
+  }
+  .lite-workspace :is(.event-register > li,.ops-proof,.minima-record,[data-device-lab]) {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+  .lite-workspace :is(.event-register,.ops-proof,.minima-record,[data-device-lab]) .form-actions {
+    gap: .45rem;
+  }
+  .lite-workspace [data-device-diagnostics] h4 {
+    margin-block: .85rem .45rem;
+    border-block-start: 1px solid var(--tc-outline-subtle);
+    padding-block-start: .65rem;
+  }
+  .lite-workspace .settings-workbench { gap: .75rem; }
+  .lite-workspace .mobile-settings-sections {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4rem;
+    margin-block-end: .75rem;
+  }
+  .lite-workspace [id^="mobile-settings-"] { scroll-margin-block-start: 5rem; }
+}
+
+@media (max-width: 480px) {
+  .lite-workspace .mobile-inspector-sections {
+    display: grid;
+    grid-auto-columns: minmax(0,1fr);
+    grid-auto-flow: column;
+    gap: .35rem;
+    margin-block: .35rem .65rem;
+  }
+  .lite-workspace .mobile-inspector-sections .button { min-inline-size: 0; padding-inline: .25rem; }
+  .lite-workspace .inspector-section > h3 { scroll-margin-block: 5rem; }
+  .lite-workspace .inspector-section > h3:focus-visible {
+    outline: 2px solid var(--tc-accent);
+    outline-offset: .2rem;
+  }
+  .lite-workspace .fleet-v3 .fleet-map-heading { padding: .4rem .55rem; }
+  .lite-workspace .fleet-v3 .fleet-map-heading h2 { margin: 0; font-size: 1rem; }
+}
+
+.register-filters { display: contents; }
+.mobile-filter-toggle, .device-detail-shortcuts, .mobile-enrollment-link { display: none; }
+.lite-workspace .proof-stage-label {
+  margin: .75rem 0 .2rem;
+  color: var(--tc-text-secondary);
+  font-size: var(--tc-type-caption);
+  font-weight: var(--tc-weight-label);
+}
+
+@media (max-width: 760px) {
+  .lite-workspace .ux-filter[data-filters-open] {
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: end;
+  }
+  .lite-workspace .ux-filter[data-filters-open] .search-field { grid-column: 1; }
+  .lite-workspace .ux-filter .mobile-filter-toggle {
+    display: inline-flex;
+    max-inline-size: 40vw;
+    align-items: center;
+  }
+  .lite-workspace .ux-filter[data-filters-open="false"] .register-filters { display: none; }
+  .lite-workspace .ux-filter .register-filters {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: .45rem;
+  }
+  .lite-workspace .ux-filter small { margin-block: 0; }
+  .lite-workspace .event-register li :is(.record-shipment,.record-category) { margin: 0; }
+  .lite-workspace .event-register li .record-shipment { font-weight: var(--tc-weight-label); }
+  .lite-workspace .event-register li .record-category { color: var(--tc-text-secondary); }
+  .lite-workspace .event-register .evidence-event-alert { border-inline-start: 3px solid var(--tc-gold); }
+  .lite-workspace #detail-dialog .device-detail-shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .45rem;
+    margin-block-end: .75rem;
+  }
+  .lite-workspace #detail-dialog .device-detail-shortcuts .button { min-width: 0; white-space: normal; }
+  .lite-workspace #detail-dialog :is(#device-history-title,#physical-device-lab) {
+    scroll-margin-block-start: 4rem;
+  }
+  .lite-workspace #main .mobile-enrollment-link { display: inline-flex; margin-block-end: .65rem; }
+  .lite-workspace .ux-device-table td[data-label="Provenance / observation time"] .cell-note {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+  .lite-workspace .evidence-scope { margin-block: .3rem; }
+}
+
+.mobile-planner-review, .mobile-dispatch-entry { display: none; }
+@media (max-width: 480px) {
+  .lite-workspace .shipment-register {
+    display: flex;
+    flex-direction: column;
+    gap: .4rem;
+  }
+  .lite-workspace .shipment-register .freight-toolbar {
+    order: -1;
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: .35rem;
+    align-items: end;
+  }
+  .lite-workspace .shipment-register .freight-toolbar label { grid-column: 1 / -1; }
+  .lite-workspace .shipment-register .freight-toolbar strong { display: none; }
+  .lite-workspace .shipment-register .freight-toolbar .button {
+    background: var(--tc-button-primary-bg);
+    color: var(--tc-button-primary-text);
+  }
+  .lite-workspace #main .mobile-planner-review,
+  .lite-workspace #main .mobile-dispatch-entry { display: inline-flex; }
+  .lite-workspace #planner-review { scroll-margin-block: 5rem; }
+  .lite-workspace .freight-toolbar .text-input { min-inline-size: 0; }
+}
+
+.lite-workspace .device-inventory-scope { margin-block: .25rem .65rem; }
+@media (max-width: 760px) {
+  .lite-workspace .event-brief { display: flex; flex-wrap: wrap; gap: .35rem .7rem; padding: .4rem .55rem; }
+  .lite-workspace .event-brief > .ops-glyph { display: none; }
+  .lite-workspace .event-brief strong { display: inline; }
+  .lite-workspace :is(.device-inventory-scope,.evidence-scope) > summary {
+    display: list-item;
+    padding-block: .45rem;
+    cursor: pointer;
+  }
+  .lite-workspace .ux-filter[data-filters-open="false"] > small { display: none; }
+}
+
+@media (max-width: 650px) {
+  .lite-workspace .ux-device-table .fleet-reading {
+    grid-template-columns: minmax(0,1fr);
+    padding-block: .4rem;
+  }
+  .lite-workspace .ux-device-table td {
+    gap: .4rem;
+  }
+  .lite-workspace .ux-device-table td:first-child {
+    grid-template-columns: minmax(0,1fr);
+  }
+  .lite-workspace .ux-device-table td:first-child::before { content: none; }
+  .lite-workspace .ux-device-table td:first-child .cell-note { grid-column: 1; }
+}

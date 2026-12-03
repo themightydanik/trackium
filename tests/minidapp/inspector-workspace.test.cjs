@@ -252,3 +252,26 @@ test('Final handoff recommendation follows effective checkpoint progress and foc
     } finally { await context.close(); }
   }
 });
+
+test('Phone Inspector shortcuts preserve selection and focus existing sections', async () => {
+  const {page,context} = await fixturePage(360,'dark',source({ops:snapshot([arrival])}));
+  try {
+    await select(page);
+    const shortcuts = page.getByRole('group',{name:'Shipment sections'});
+    for (const [label,id] of [
+      ['Route','fleet-route-heading'],
+      ['Operations','fleet-issues-heading'],
+      ['History','fleet-history-heading']
+    ]) {
+      await shortcuts.getByRole('button',{name:label,exact:true}).press('Enter');
+      assert.equal(await page.evaluate(() => document.activeElement.id),id);
+    }
+    for (const [width,height] of [[320,700],[390,844],[430,932],[844,390],[1440,900]]) {
+      await page.setViewportSize({width,height});
+      await page.locator('#fleet-inspector-heading').getByText(shipment.name,{exact:true}).waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true,
+        'No horizontal overflow at ' + width + ' × ' + height);
+    }
+    assert.equal(await shortcuts.isVisible(),false);
+  } finally { await context.close(); }
+});
