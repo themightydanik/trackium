@@ -1,3 +1,4 @@
+import { lockCustomerPrincipal } from './authorization.js';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { ApiError, object, text, uuid } from '../telemetry/schema.js';
 import { hash, transaction } from './shared.js';
@@ -13,6 +14,11 @@ const secret = () => randomBytes(32).toString('base64url');
 export async function requireCurrentOwner(client, identity) {
   // Match the existing tenant → account → BCD lock order.
   await client.query('SELECT id FROM customer_accounts WHERE id=$1 FOR NO KEY UPDATE', [identity.account_id]);
+  if (identity.kind === 'core-company') {
+    if (identity.role !== 'owner') throw new ApiError(403,'Company owner required');
+    await lockCustomerPrincipal(client,identity);
+    return;
+  }
   const session = await client.query(
     `SELECT 1 FROM customer_sessions s JOIN customer_members m
          ON m.tenant_id=s.tenant_id AND m.account_id=s.account_id

@@ -9,7 +9,7 @@ import { ApiError, invalid, object, text, uuid } from '../telemetry/schema.js';
 import { body, reply, query } from '../telemetry/api.js';
 import { claimDevice, renameOwnedDevice } from './device-activation.js';
 import { csrf } from './pairing.js';
-import { customerScopes, isFieldRole } from './authorization.js';
+import { customerScopes, isFieldRole, lockCustomerPrincipal } from './authorization.js';
 import { hash, tenantLock, transaction } from './shared.js';
 
 const derive = promisify(scrypt);
@@ -115,6 +115,10 @@ export function createAccounts(pool, config, pairing, telemetry, mail) {
   };
   async function activeManager(client, identity) {
     await client.query('SELECT id FROM customer_accounts WHERE id=$1 FOR NO KEY UPDATE', [identity.account_id]);
+    if (identity.kind === 'core-company') {
+      await lockCustomerPrincipal(client,identity);
+      return;
+    }
     const active = await client.query(
       `SELECT 1 FROM customer_sessions s JOIN customer_members m
          ON m.tenant_id=s.tenant_id AND m.account_id=s.account_id
@@ -125,13 +129,15 @@ export function createAccounts(pool, config, pairing, telemetry, mail) {
   return {
     session,
     clear: res => cookie(res, '', 0),
-    async route(req, res, url) {
+    async route(req, res, url, coreIdentity = null) {
       query(url, []);
       const action = url.pathname.slice('/v1/account/'.length);
       const write = req.method === 'POST';
-      pairing.originCheck(req, write);
+      if (coreIdentity && !(write && ['device','rename-device','activate-device','aovx-enroll'].includes(action)))
+        throw new ApiError(404,'Account operation not found');
+      if (!coreIdentity) pairing.originCheck(req, write);
       if (!['session','switch','login','register','recover','verify','reset','accept'].includes(action) &&
-          isFieldRole((await session(req, write))?.role))
+          isFieldRole((coreIdentity ?? await session(req, write))?.role))
         throw new ApiError(404, 'Account operation not found');
       const companyPairing = /^core-company-(create|list|cancel|approve|reject|revoke)$/.exec(action);
       if (write && companyPairing) {
@@ -145,7 +151,7 @@ export function createAccounts(pool, config, pairing, telemetry, mail) {
         return reply(res,operation === 'create' ? 201 : 200,result);
       }
       if (write && action === 'aovx-enroll') {
-        const identity = await authenticated(req, true);
+        const identity = coreIdentity ?? await authenticated(req, true);
         manager(identity);
         if (!identity.can_enroll_aovx) throw new ApiError(403, 'Physical enrollment is unavailable for this company');
         await limitCustomerRequest(pool, req);
@@ -201,14 +207,14 @@ export function createAccounts(pool, config, pairing, telemetry, mail) {
       try {
         await limitCustomerRequest(pool, req);
         const { input } = await body(req, 4096);
-        return await change(req, res, action, input);
+        return await change(req, res, action, input, coreIdentity);
       } finally {
         running--;
       }
     }
   };
 
-  async function change(req, res, action, input) {
+  async function change(req, res, action, input, coreIdentity) {
     if (action === 'register' || action === 'recover') {
       object(input, ['email']);
       const email = normalizedEmail(input.email);
@@ -286,7 +292,7 @@ export function createAccounts(pool, config, pairing, telemetry, mail) {
       });
       return reply(res, 200, { accepted: true });
     }
-    const identity = await authenticated(req, true);
+    const identity = coreIdentity ?? await authenticated(req, true);
     let nextCompany;
     if (action === 'company' || action === 'switch' || action === 'accept') {
       await transaction(pool, null, async client => {

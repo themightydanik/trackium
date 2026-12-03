@@ -101,7 +101,7 @@ test('Lite owner pairs and revokes Core in Chromium at 360, 390 and 1440 px', { 
     await panel.getByRole('button',{name:'Refresh connections'}).click();
     await panel.getByText(pending.fingerprint,{exact:true}).waitFor();
     await qr.waitFor({state:'hidden'});
-    assert.ok(await panel.getByRole('article').filter({hasText:pending.fingerprint}).getByText('Access · View company shipments and events').isVisible());
+    assert.ok(await panel.getByRole('article').filter({hasText:pending.fingerprint}).getByText('Access · Manage company logistics').isVisible());
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),width);
     if (screenshots && width === 1440) {
       await panel.scrollIntoViewIfNeeded();
@@ -116,7 +116,7 @@ test('Lite owner pairs and revokes Core in Chromium at 360, 390 and 1440 px', { 
     await device.getByText('Connected',{exact:true}).waitFor();
     await device.getByRole('button',{name:'Revoke access'}).click();
     await device.getByText('Revoked',{exact:true}).waitFor();
-    const read = await send('read',{id:claimed.id,tenant_id:tenant,session:claimed.session,resource:'shipments'});
+    const read = await fixture.logistics(claimed,key,'GET','/v1/shipments');
     assert.equal(read.status,401);
     if (width === 1440) {
       await page.locator('select[name="company"]').selectOption(otherTenant);

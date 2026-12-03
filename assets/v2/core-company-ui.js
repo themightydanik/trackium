@@ -114,7 +114,7 @@ window.TrackiumCoreCompany = (() => {
         const fingerprint = element('code',row.fingerprint);
         const identity = element('p','Device fingerprint','core-company-fingerprint');
         identity.append(fingerprint);
-        item.append(identity,element('p','Access · View company shipments and events'));
+        item.append(identity,element('p','Access · Manage company logistics'));
       }
       const controls = element('div',null,'form-actions');
       const buttons = {

@@ -272,10 +272,10 @@ export function createShipmentService(pool) {
       };
       return client ? create(client) : transaction(pool, tenant, create);
     },
-    async list(tenant, limit = 100, cursor, view = 'current', db = pool) {
+    async list(tenant, limit = 100, cursor, view = 'current') {
       if (!Object.hasOwn(workspaceViews,view)) invalid('invalid shipment view');
       if (!Number.isInteger(limit) || limit < 1 || limit > 200) invalid('invalid limit');
-      const r = await db.query(
+      const r = await pool.query(
         `SELECT * FROM cargo_shipments WHERE tenant_id=$1 AND deleted_at IS NULL
           AND (${workspaceViews[view]}) AND ($2::uuid IS NULL OR id>$2) ORDER BY id LIMIT $3`,
         [tenant, cursor ? uuid(cursor) : null, limit + 1]
@@ -285,13 +285,13 @@ export function createShipmentService(pool) {
         next_cursor: r.rows.length > limit ? r.rows[limit - 1].id : null
       };
     },
-    async detail(tenant, id, db = pool) {
-      const s = await shipment(db, tenant, id);
-      const cp = await db.query(
+    async detail(tenant, id) {
+      const s = await shipment(pool, tenant, id);
+      const cp = await pool.query(
         'SELECT * FROM cargo_checkpoints WHERE tenant_id=$1 AND shipment_id=$2 ORDER BY ordinal',
         [tenant, id]
       );
-      const can_delete = s.status === 'draft' && await draftCanBeDeleted(db,tenant,id);
+      const can_delete = s.status === 'draft' && await draftCanBeDeleted(pool,tenant,id);
       return { ...s, checkpoints: cp.rows, can_delete };
     },
     async workspace(tenant, actor, id, action, input) {
@@ -374,8 +374,8 @@ export function createShipmentService(pool) {
         return s;
       });
     },
-    async events(tenant, id, after = 0, limit = 100, db = pool) {
-      await shipment(db, tenant, id);
+    async events(tenant, id, after = 0, limit = 100) {
+      await shipment(pool, tenant, id);
       if (
         !Number.isSafeInteger(after) ||
         after < 0 ||
@@ -384,7 +384,7 @@ export function createShipmentService(pool) {
         limit > 200
       )
         invalid('invalid event page');
-      const r = await db.query(
+      const r = await pool.query(
         'SELECT e.*,o.state AS outbox_state FROM cargo_events e JOIN cargo_outbox o ON o.event_id=e.id WHERE e.tenant_id=$1 AND e.shipment_id=$2 AND e.sequence>$3 ORDER BY e.sequence LIMIT $4',
         [tenant, id, after, limit]
       );

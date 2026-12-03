@@ -37,7 +37,7 @@ export function createRuntime(
   const shipments = createShipmentService(pool);
   const telemetry = createTelemetryService(pool, { onEvent: shipments.onTelemetry });
   const coreCompany = config.coreCompanyPairingEnabled
-    ? createCoreCompanyPairing(pool, config, shipments) : null;
+    ? createCoreCompanyPairing(pool, config) : null;
   const simulator = createSimulator(pool, shipments, { enabled: config.simulatorEnabled });
   const pairing = createPairing(pool, config);
   const mail = config.customerMail ? createCustomerMail(pool, config.customerMail, accountMailFetch) : null;
@@ -63,7 +63,9 @@ export function createRuntime(
   let stopProofWorker = async () => {};
   const native = createNativeSessions(pool, config);
   const authenticate = async (req) =>
-    req.headers.authorization?.startsWith('Bearer trk_native_')
+    req.headers['x-trackium-core-session'] !== undefined && coreCompany
+      ? coreCompany.authenticate(req)
+      : req.headers.authorization?.startsWith('Bearer trk_native_')
       ? native.authenticate(req)
       : req.headers.authorization
         ? telemetry.authenticate(req.headers.authorization)

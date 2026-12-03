@@ -2,13 +2,12 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import qrcode from 'qrcode-generator';
 import { ApiError, object, text, uuid } from '../telemetry/schema.js';
 import { body, query, reply } from '../telemetry/api.js';
-import { denied, readCoreEnvelope } from './core-envelope.js';
+import { denied, readCoreEnvelope, verifyCoreEnvelope } from './core-envelope.js';
 import { takeCustomerRate } from './customer-rate.js';
 import { requireCurrentOwner } from './device-activation.js';
-import { eventSummary, shipmentSummary } from './read-projections.js';
+import { coreCompanyScopes as scopes, currentCoreCompanyPrincipal } from './authorization.js';
 import { hash, transaction } from './shared.js';
 
-const scopes = Object.freeze(['read']);
 const secret = () => randomBytes(32).toString('base64url');
 const validSecret = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
 const unavailable = () => new ApiError(409, 'Core invitation unavailable');
@@ -59,7 +58,7 @@ export async function manageCoreCompany(pool, origin, identity, operation, input
         VALUES($1,$2,$3,$4,'open') RETURNING ${ownerFields}`, [id,tenant,hash(invitation),origin]);
       await audit(db,id,'created',identity.account_id);
       const qr = qrcode(0,'M');
-      const qr_payload = {type:'trackium-core-company',version:1,origin,invitation};
+      const qr_payload = {type:'trackium-core-company',version:2,origin,invitation};
       qr.addData(JSON.stringify(qr_payload));
       qr.make();
       return {...row, scopes, qr_payload, qr_image:qr.createDataURL(5,20)};
@@ -77,9 +76,11 @@ export async function manageCoreCompany(pool, origin, identity, operation, input
       if (typeof input.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(input.fingerprint))
         throw new ApiError(400,'Installation fingerprint required');
       args.push(input.fingerprint);
+      if (operation === 'approve') args.push(identity.account_id);
     }
     const {rows:[row]} = await db.query(`UPDATE core_company_invitations
       SET state=$4,session_hash=NULL,session_expires_at=NULL,
+        ${operation === 'approve' ? 'approved_account_id=$6, approval_membership_epoch=(SELECT assignment_epoch FROM customer_members WHERE account_id=$6 AND tenant_id=$1),' : ''}
         revoked_at=CASE WHEN $4='revoked' THEN clock_timestamp() END
       WHERE tenant_id=$1 AND origin=$2 AND id=$3 AND ${condition}
         AND ($4='revoked' OR expires_at>clock_timestamp())
@@ -94,27 +95,41 @@ async function issue(db,row,state) {
   const session = secret();
   const {rows:[result]} = await db.query(`UPDATE core_company_invitations SET state='claimed',
     session_hash=$2,session_expires_at=clock_timestamp()+interval '15 minutes'
-    WHERE id=$1 AND state=$3 RETURNING session_expires_at AS expires_at`, [row.id,hash(session),state]);
-  return {id:row.id,tenant_id:row.tenant_id,session,expires_at:result.expires_at,scopes};
+    WHERE id=$1 AND state=$3 AND ($3<>'approved' OR expires_at>clock_timestamp())
+    RETURNING session_expires_at AS expires_at`, [row.id,hash(session),state]);
+  if (!result) throw unavailable();
+  return {id:row.id,tenant_id:row.tenant_id,session,expires_at:result.expires_at,role:'owner',scopes};
 }
 
-export function createCoreCompanyPairing(pool, config, shipments) {
+export function createCoreCompanyPairing(pool, config) {
   if (!config.webEnabled || !config.customerMail || config.demoEnabled)
     throw new Error('Company QR pairing requires the web workspace and customer accounts');
   const origin = coreCompanyOrigin(config.publicOrigin);
-  const audience = 'trackium:core-company:v1:' + origin;
-  return async (req,res,url) => {
-    const operation = url.pathname.slice('/v1/core-company/'.length);
-    if (req.method !== 'POST' || !['inspect','register','claim','renew','read'].includes(operation))
-      throw new ApiError(404,'Core operation unavailable');
-    query(url,[]);
+  const audience = 'trackium:core-company:v2:' + origin;
+  const checkTransport = req => {
     if (req.headers.origin || req.headers.cookie || req.headers.authorization ||
         req.headers.host !== new URL(origin).host ||
         (req.headersDistinct?.host?.length ?? 1) !== 1) throw denied();
-    if (await takeCustomerRate(pool,'core-company:global',240) === 1) {
+  };
+  async function useNonce(keyHash, nonce) {
+    const used = await pool.query(`INSERT INTO core_device_request_nonces(key_sha256,nonce,expires_at)
+      VALUES ($1,$2,now()+interval '4 minutes') ON CONFLICT DO NOTHING`,
+    [hash(audience + ':' + keyHash),nonce]);
+    if (!used.rowCount) throw new ApiError(409,'Core request already used');
+  }
+  async function budget(channel, limit) {
+    if (await takeCustomerRate(pool,'core-company:' + channel,limit) === 1) {
       await pool.query("DELETE FROM customer_rate_buckets WHERE window_at<now()-interval '5 minutes'");
       await pool.query('DELETE FROM core_device_request_nonces WHERE expires_at<=now()');
     }
+  }
+  async function route(req,res,url) {
+    const operation = url.pathname.slice('/v1/core-company/'.length);
+    if (req.method !== 'POST' || !['inspect','register','claim','renew'].includes(operation))
+      throw new ApiError(404,'Core operation unavailable');
+    query(url,[]);
+    checkTransport(req);
+    await budget('pairing',240);
     const {input:envelope} = await body(req,8192);
     if (operation === 'inspect') {
       object(envelope,['invitation']);
@@ -124,26 +139,20 @@ export function createCoreCompanyPairing(pool, config, shipments) {
         WHERE i.secret_hash=$1 AND i.origin=$2 AND i.state='open' AND i.expires_at>clock_timestamp()`,
       [hash(envelope.invitation),origin]);
       if (!row) throw unavailable();
-      return reply(res,200,{...row,origin,audience,scopes});
+      return reply(res,200,{...row,origin,audience,role:'owner',scopes});
     }
     const {keyHash,nonce,input} = readCoreEnvelope(envelope,operation,audience);
     await takeCustomerRate(pool,'core-company:key:' + keyHash,60);
-    const keys = {register:['invitation','label'],claim:['invitation'],renew:[],read:['session','resource','shipment_id','limit','cursor','after']};
+    const keys = {register:['invitation','label'],claim:['invitation'],renew:[]};
     object(input,['id','tenant_id',...keys[operation]]);
     const id = uuid(input.id), tenant = uuid(input.tenant_id);
     const enrolling = operation === 'register' || operation === 'claim';
     if (enrolling && !validSecret(input.invitation)) throw unavailable();
     if (operation === 'register') text(input.label,80);
-    if (operation === 'read' && !validSecret(input.session)) throw denied();
-    // Consume verified envelope nonces even if the requested state transition
-    // is premature. Namespace separately from the activated tracker API.
-    const used = await pool.query(`INSERT INTO core_device_request_nonces(key_sha256,nonce,expires_at)
-      VALUES ($1,$2,now()+interval '4 minutes') ON CONFLICT DO NOTHING`,
-    [hash(audience + ':' + keyHash),nonce]);
-    if (!used.rowCount) throw new ApiError(409,'Core request already used');
+    await useNonce(keyHash,nonce);
     let result;
     try {
-      result = await transaction(pool, operation === 'claim' ? tenant : null, async db => {
+      result = await transaction(pool, ['claim','renew'].includes(operation) ? tenant : null, async db => {
         const {rows:[row]} = await db.query(`SELECT * FROM core_company_invitations
           WHERE tenant_id=$1 AND id=$2 AND origin=$3 FOR UPDATE`, [tenant,id,origin]);
         const {rows:[clock]} = await db.query('SELECT clock_timestamp() AS at');
@@ -157,39 +166,66 @@ export function createCoreCompanyPairing(pool, config, shipments) {
           return {id,fingerprint:keyHash,state:'pending',scopes};
         }
         if (row?.key_sha256 !== keyHash) throw denied();
+        if (operation === 'claim' && row.state !== 'approved') throw unavailable();
+        if (!await currentCoreCompanyPrincipal(db,id,tenant,true)) throw denied();
         if (operation === 'claim') {
-          if (row.state !== 'approved') throw unavailable();
+          const {rows:[previous]} = await db.query(`SELECT id FROM core_company_invitations
+            WHERE tenant_id=$1 AND origin=$2 AND key_sha256=$3 AND state='claimed' FOR UPDATE`,
+          [tenant,origin,keyHash]);
+          if (previous) {
+            if (await currentCoreCompanyPrincipal(db,previous.id,tenant,true))
+              throw new ApiError(409,'Installation is already connected');
+            await db.query(`UPDATE core_company_invitations SET state='revoked',revoked_at=clock_timestamp(),
+              session_hash=NULL,session_expires_at=NULL WHERE id=$1`,[previous.id]);
+            await audit(db,previous.id,'revoked');
+          }
           const issued = await issue(db,row,'approved');
           await audit(db,id,'claimed');
           return issued;
         }
         if (row.state !== 'claimed') throw denied();
-        if (operation === 'renew') return issue(db,row,'claimed');
-        if (!row.session_expires_at || row.session_expires_at <= clock.at || row.session_hash !== hash(input.session)) throw denied();
-        return readShipments(shipments,tenant,input,db);
+        return issue(db,row,'claimed');
       });
     } catch (error) {
       if (error.constraint === 'core_company_active_grant') throw new ApiError(409,'Installation is already connected');
       throw error;
     }
     return reply(res, ['register','claim'].includes(operation) ? 201 : 200, result);
-  };
-}
+  }
 
-async function readShipments(shipments, tenant, input, db) {
-  const {resource, shipment_id, limit = 50, cursor, after = 0} = input;
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100 ||
-      !Number.isSafeInteger(after) || after < 0 ||
-      (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 256)))
-    throw new ApiError(400,'Invalid shipment page');
-  if (resource === 'shipments') {
-    const page = await shipments.list(tenant,limit,cursor,'current',db);
-    return {...page,shipments:page.shipments.map(shipmentSummary)};
+  async function authenticate(req) {
+    if (req.coreCompanyIdentity) return req.coreCompanyIdentity;
+    checkTransport(req);
+    const session = req.headers['x-trackium-core-session'];
+    if (!validSecret(session)) throw denied();
+    const id = uuid(req.headers['x-trackium-core-id']);
+    const tenant = uuid(req.headers['x-trackium-core-tenant']);
+    await budget('requests',1200);
+    let raw = Buffer.alloc(0);
+    if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0)) {
+      if (['GET','HEAD'].includes(req.method)) throw denied();
+      const parsed = await body(req,262144);
+      raw = parsed.raw;
+      req.trackiumNativeBody = parsed;
+    }
+    const payload = [id,tenant,hash(session),req.method,req.url,hash(raw)].join('\n');
+    const {keyHash,nonce} = verifyCoreEnvelope({
+      public_key:req.headers['x-trackium-core-key'],
+      nonce:req.headers['x-trackium-core-nonce'],
+      timestamp:Number(req.headers['x-trackium-core-time']),
+      signature:req.headers['x-trackium-core-signature'],payload
+    },'request',audience);
+    const row = await currentCoreCompanyPrincipal(pool,id,tenant);
+    if (row?.state !== 'claimed' || row.origin !== origin || row.key_sha256 !== keyHash ||
+        row.session_hash !== hash(session) || !row.session_live)
+      throw denied();
+    await useNonce(keyHash,nonce);
+    return req.coreCompanyIdentity = {
+      kind:'core-company',customer:true,role:'owner',id,tenant_id:tenant,
+      account_id:row.approved_account_id,expires_at:row.session_expires_at,scopes,
+      can_enroll_aovx:row.can_enroll_aovx,
+      device_activation:config.deviceActivationEnabled === true
+    };
   }
-  if (resource === 'shipment') return shipmentSummary(await shipments.detail(tenant,uuid(shipment_id),db));
-  if (resource === 'events') {
-    const page = await shipments.events(tenant,uuid(shipment_id),after,limit,db);
-    return {...page,events:page.events.map(eventSummary)};
-  }
-  throw new ApiError(403,'Company logistics read permission required');
+  return {route,authenticate};
 }
