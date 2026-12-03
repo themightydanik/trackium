@@ -483,3 +483,11 @@ html:has(.fleet-v3[data-fullscreen="true"]) { overflow: hidden; }
     max-inline-size: 100%;
   }
 }
+
+/* Android adjusts the WebView viewport for the IME. Leave short editing viewports
+   to the focused form; the Fleet switcher returns when the keyboard closes. */
+@media (max-width: 480px) and (max-height: 500px) {
+  .lite-workspace .fleet-v3:has(:is(input:not([type="checkbox"],[type="radio"]),textarea):focus) .fleet-section-switch {
+    display: none;
+  }
+}

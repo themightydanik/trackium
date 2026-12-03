@@ -6,9 +6,11 @@ import android.view.ViewGroup
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.Button
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.WebViewCompat
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,19 +50,48 @@ class ShellInstrumentedTest {
                 assertFalse(android.webkit.CookieManager.getInstance().acceptThirdPartyCookies(view))
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             }
-            for (attempt in 0 until 80) {
-                var retry = false
-                scenario.onActivity { activity ->
-                    val container = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
-                    val overlay = container.getChildAt(container.childCount - 1) as ViewGroup
-                    retry = overlay.isShown && (overlay.getChildAt(2) as Button).text == "Retry connection" &&
-                        activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                    if (retry) assertFalse(container.getChildAt(0).isShown)
+            fun awaitOffline(expectBrowser: Boolean) {
+                for (attempt in 0 until 80) {
+                    var ready = false
+                    scenario.onActivity { activity ->
+                        val container = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
+                        val overlay = container.getChildAt(container.childCount - 1) as ViewGroup
+                        val view = container.getChildAt(0) as? WebView
+                        ready = overlay.isShown && (overlay.getChildAt(2) as Button).text == "Retry connection" &&
+                            (view != null) == expectBrowser
+                        if (ready && view != null) assertFalse(view.isShown)
+                    }
+                    if (ready) return
+                    Thread.sleep(250)
                 }
-                if (retry) return
-                Thread.sleep(250)
+                fail("Offline retry UI did not appear")
             }
-            fail("Offline retry UI did not appear")
+
+            awaitOffline(expectBrowser = true)
+            scenario.onActivity { activity ->
+                assertEquals(android.content.res.Configuration.ORIENTATION_LANDSCAPE,
+                    activity.resources.configuration.orientation)
+            }
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            awaitOffline(expectBrowser = true)
+            scenario.recreate()
+            awaitOffline(expectBrowser = true)
+            scenario.onActivity { activity ->
+                val container = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
+                val view = container.getChildAt(0) as WebView
+                val renderer = requireNotNull(WebViewCompat.getWebViewRenderProcess(view))
+                assertTrue(renderer.terminate())
+            }
+            awaitOffline(expectBrowser = false)
+            scenario.onActivity { activity ->
+                val container = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
+                val overlay = container.getChildAt(container.childCount - 1) as ViewGroup
+                overlay.getChildAt(2).performClick()
+            }
+            awaitOffline(expectBrowser = true)
         }
     }
 }

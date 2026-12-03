@@ -23,6 +23,8 @@ object TrustedOrigin {
             (uri.rawFragment == null || uri.rawFragment in routes)
     }
 
+    fun restoredWorkspace(url: String?): String = url?.takeIf(::isWorkspace) ?: HOME
+
     fun isMessageOrigin(url: String): Boolean = url == ORIGIN || url == "$ORIGIN/"
 
     // In addition to this bound, the Gateway document and worker CSP gate the provider.

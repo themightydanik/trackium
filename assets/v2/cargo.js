@@ -1061,6 +1061,45 @@
     heading.after(extra.content);
     return template;
   }
+  let backTrail = null;
+
+  function syncBackTrail(current, identity) {
+    if (!lite) return;
+    if (!server.state.connected) {
+      if (!['offline','unavailable','reconnecting'].includes(server.state.phase)) backTrail = null;
+      return;
+    }
+    // Only entries created by this document within the current authorization scope count.
+    // History contains an opaque counter, never account, tenant or shipment identifiers.
+    const marker = history.state?.trackiumTrail;
+    if (backTrail?.identity !== identity || (marker && marker !== backTrail.id))
+      backTrail = {identity,id:crypto.randomUUID(),depth:0,route:current};
+    else if (history.state?.trackiumTrail === backTrail.id) backTrail.depth = history.state.depth;
+    else if (backTrail.route !== current) backTrail.depth++;
+    backTrail.route = current;
+    if (history.state?.trackiumTrail !== backTrail.id || location.hash !== '#'+current)
+      history.replaceState({trackiumTrail:backTrail.id,depth:backTrail.depth},'','#'+current);
+  }
+
+  window.TrackiumBack = () => {
+    if (!lite) return false;
+    const dialog = [...document.querySelectorAll('dialog[open]')].at(-1);
+    if (dialog) dialog.close('cancel');
+    else if ($('#fleet-v3[data-fullscreen="true"]')) $('#fleet-toggle-map-canvas').click();
+    else if ($('#sidebar').classList.contains('open')) {
+      closeMenu();
+      $('#menu-toggle').focus();
+    } else if (server.state.connected && history.state?.trackiumTrail === backTrail?.id && backTrail?.depth > 0) {
+      if (!backTrail.pending && (page() !== 'map' || planner.close())) {
+        backTrail.pending = true;
+        history.back();
+      }
+    } else if (planner.draft) {
+      if (planner.close()) render(true);
+    } else return false;
+    return true;
+  };
+
   function render(snapshot = false) {
     const current = page();
     const identity = server.sessionScope();
@@ -1073,6 +1112,7 @@
     }
     // Let the hashchange guard resolve pending navigation before reconciling a new page.
     if (snapshot && !changedIdentity && renderedPage === 'map' && current !== 'map' && planner.draft) return;
+    syncBackTrail(current, identity);
     if (changedIdentity) {
       const temporary = ['offline','unavailable','reconnecting'].includes(server.state.phase);
       if (!temporary || !planner.suspendSave(renderedIdentity)) planner.close(true);
@@ -2433,9 +2473,15 @@
     else render(lite && page() === 'map' && document.documentElement.dataset.openFreeMap === 'true');
   });
   window.TrackiumResume = async () => {
-    if (!lite) return;
+    if (!lite) return false;
+    // Dialog content may reference a device or shipment that was revoked while hidden.
+    stopDeviceLab();
+    $('#detail-dialog').close('cancel');
+    $('#dialog-content').replaceChildren();
+    $('#route-confirmation').close('cancel');
     if (server.state.connected) await server.refresh();
     else await server.restore();
+    return !server.state.loading;
   };
   window.addEventListener('pagehide', () => {
     if (!deviceLab) return;
@@ -2463,6 +2509,7 @@
     if (planner.draft?.dirty || planner.draft?.saveInput || planner.draft?.initialRoute) { event.preventDefault(); event.returnValue = ''; }
   });
   window.addEventListener('hashchange', async () => {
+    if (backTrail) backTrail.pending = false;
     if (page() !== 'map' && !planner.close()) {
       history.replaceState(null,'','#map');
       return;
