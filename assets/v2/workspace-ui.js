@@ -894,7 +894,7 @@
       (view.investigationOrigin ? '<p><a class="button secondary" href="#' + view.investigationOrigin +
         '">Return to ' + (view.investigationOrigin === 'events' ? 'Events' : 'Proofs') + '</a></p>' : '') +
       root.TrackiumEvidenceTimeline.render(view.evidence) + (activity.history || '') +
-      (events ? shipmentDisclosure('Shipment events',events) : '') +
+      (events ? shipmentDisclosure('Recent cargo events',events) : '') +
       shipmentDisclosure('Technical details', (linked ? deviceFacts(linked) +
         action('Device details','view-device',linked.registry.id) : '') + fields([
           ['Shipment reference', selected.id], ['Created', selected.created_at ? date(selected.created_at) : undefined],

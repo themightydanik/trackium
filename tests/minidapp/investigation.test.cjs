@@ -173,7 +173,7 @@ test('Phone investigation returns to the same authorized shipment and separates 
         assert.ok(await dialog.evaluate(el=>el.scrollWidth <= el.clientWidth));
       }
       await page.keyboard.press('Escape');
-      assert.equal(await page.evaluate(()=>document.activeElement.textContent.trim()),'Assigned device details');
+      await page.waitForFunction(()=>document.activeElement.textContent.trim()==='Assigned device details');
       await inspector.getByRole('button',{name:'Shipment events',exact:true}).press('Enter');
       await page.locator('.shipment-event-scope').getByText(shipment.name,{exact:true}).waitFor();
       const row = page.locator('.event-register li').first();
