@@ -886,7 +886,7 @@ test('New customer registers, adds a company and creates a shipment visible on t
   await page.getByText('GL110 awaiting first observation',{exact:true}).first().waitFor();
   assert.equal(await activation.getByLabel('Activation code').inputValue(),'');
   const trackerRow = page.getByRole('row').filter({hasText:'BROWSER-GL110'});
-  await trackerRow.getByText(/Waiting for GPS/).waitFor();
+  await trackerRow.getByText(/No eligible GNSS fix/).waitFor();
   await trackerRow.getByRole('button',{name:'Device details'}).click();
   const rename = page.locator('[data-customer-form="rename-device"]');
   await rename.getByLabel('New device name').fill('Renamed GL110');
