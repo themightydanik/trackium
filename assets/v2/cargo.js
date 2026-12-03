@@ -1020,8 +1020,11 @@
       }
       if (candidate !== cursor) parent.insertBefore(candidate, cursor);
       cursor = candidate.nextSibling;
-      if (candidate.nodeType === Node.ELEMENT_NODE && candidate.matches('[data-planner-coordinate],[data-planner-truck],[data-planner-name],[data-planner-condition],#planner-shipment-name') &&
-          candidate.value !== next.value) candidate.value = next.value;
+      if (candidate.nodeType === Node.ELEMENT_NODE && candidate.matches('[data-planner-coordinate],[data-planner-truck],[data-planner-name],[data-planner-condition],#planner-shipment-name')) {
+        // Keep model-owned fields comparable on the next render, even after typing.
+        if (candidate.defaultValue !== next.defaultValue) candidate.defaultValue = next.defaultValue;
+        if (candidate.value !== next.value) candidate.value = next.value;
+      }
       if (candidate.isEqualNode(next)) continue;
       if (candidate.nodeType !== Node.ELEMENT_NODE) {
         candidate.nodeValue = next.nodeValue;

@@ -30,8 +30,11 @@ test('address search failure and unconfigured modes preserve map picking at desk
           await page.screenshot({path:join(process.env.TRACKIUM_GEOCODING_SCREENSHOTS,'address-'+width+'-'+theme+'.png'),fullPage:true});
         await origin.getByRole('button',{name:'Pick on map'}).click();
         await page.locator('#workspace-map').press('Enter');
-        await origin.getByText('Location set',{exact:true}).waitFor();
-        // A typed but unresolved address must not be shown as the identity of a map-picked point.
+        await origin.getByText(status ? 'Marker moved. Previous address cleared.' : 'Location set',
+          {exact:true}).waitFor();
+        // The pin has coordinates, and the unresolved address no longer identifies it.
+        for (const axis of ['latitude','longitude'])
+          assert.match(await origin.locator('[data-planner-coordinate="' + axis + '"]').inputValue(), /^-?\d+\.\d{6}$/);
         assert.equal(await origin.locator('[data-planner-name]').inputValue(),'');
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
         assert.deepEqual(source.errors || [],[]);
