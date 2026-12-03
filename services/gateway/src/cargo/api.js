@@ -1,3 +1,4 @@
+import { restrictedCargoRead, shipmentSummary, eventSummary, proofSummary, routeSummary, notificationSummary } from './read-projections.js';
 import { timingSafeEqual } from 'node:crypto';
 import { ApiError, invalid, object, text, uuid } from '../telemetry/schema.js';
 import { reply, body, query } from '../telemetry/api.js';
@@ -257,6 +258,10 @@ export function createCargoApi({
       const scope = (name) => {
         if (!identity.scopes.includes(name)) throw new ApiError(403, 'insufficient scope');
       };
+      const restrictedRead = restrictedCargoRead(identity);
+      const requireRawEvidence = () => {
+        if (restrictedRead) throw new ApiError(403,'raw evidence permission required');
+      };
       if (path === '/v1/geocoding') {
         query(url, []);
         if (identity.kind !== 'session' || identity.customer !== true ||
@@ -348,7 +353,8 @@ export function createCargoApi({
         query(url, []);
         if (req.method === 'GET') {
           scope('read');
-          return reply(res, 200, await integritas.list(tenant));
+          const result = await integritas.list(tenant);
+          return reply(res, 200, restrictedRead ? {proofs:result.proofs.map(proofSummary)} : result);
         }
         if (req.method === 'POST') {
           if (identity.demo) {
@@ -366,9 +372,12 @@ export function createCargoApi({
         scope('read');
         query(url, []);
         const [, id, action] = integritasProof;
-        if (action === 'bundle' && req.method === 'GET')
+        if (action === 'bundle' && req.method === 'GET') {
+          requireRawEvidence();
           return reply(res, 200, await integritas.bundle(tenant, id));
+        }
         if (action === 'verify' && req.method === 'POST') {
+          requireRawEvidence();
           object((await body(req)).input, []);
           return reply(res, 200, await integritas.verify(tenant, id));
         }
@@ -377,7 +386,8 @@ export function createCargoApi({
         if (req.method === 'GET') {
           scope('read');
           query(url, []);
-          return reply(res, 200, await notifications.status(tenant));
+          const result = await notifications.status(tenant);
+          return reply(res, 200, restrictedRead ? notificationSummary(result) : result);
         }
         if (req.method === 'PUT') {
           scope('admin');
@@ -403,7 +413,10 @@ export function createCargoApi({
       }
       if (path === '/v1/proof-publisher') {
         scope('read');
-        if (req.method === 'GET') return reply(res, 200, await proofs.owner.status(tenant));
+        if (req.method === 'GET') {
+          const result = await proofs.owner.status(tenant);
+          return reply(res, 200, restrictedRead ? {enabled:result.enabled, network:result.network} : result);
+        }
       }
       if (path === '/v1/proof-publisher/policy' && req.method === 'POST') {
         scope('admin');
@@ -430,6 +443,7 @@ export function createCargoApi({
         if (req.method === 'GET' && localProof[2] === 'local-job') {
           scope('read');
           query(url, []);
+          requireRawEvidence();
           return reply(res, 200, await proofs.owner.job(tenant, localProof[1]));
         }
         if (req.method === 'POST' && localProof[2] !== 'local-job') {
@@ -451,17 +465,25 @@ export function createCargoApi({
       if (proofList && req.method === 'GET') {
         scope('read');
         const q = query(url, ['limit', 'cursor']);
-        return reply(res, 200, await proofs.list(tenant, proofList[1], q.limit, q.cursor));
+        const result = await proofs.list(tenant, proofList[1], q.limit, q.cursor);
+        return reply(res, 200, restrictedRead ? {...result,proofs:result.proofs.map(proofSummary)} : result);
       }
       const proof = /^\/v1\/proofs\/([^/]+)(?:\/(verify|bundle))?$/.exec(path);
       if (proof) {
         scope('read');
         query(url, []);
         if (req.method === 'GET') {
-          if (!proof[2]) return reply(res, 200, await proofs.get(tenant, proof[1]));
-          if (proof[2] === 'bundle') return reply(res, 200, await proofs.bundle(tenant, proof[1]));
+          if (!proof[2]) {
+            const result = await proofs.get(tenant, proof[1]);
+            return reply(res, 200, restrictedRead ? proofSummary(result) : result);
+          }
+          if (proof[2] === 'bundle') {
+            requireRawEvidence();
+            return reply(res, 200, await proofs.bundle(tenant, proof[1]));
+          }
         }
         if (req.method === 'POST' && proof[2] === 'verify') {
+          requireRawEvidence();
           object((await body(req)).input, []);
           return reply(res, 200, await proofs.verify(tenant, proof[1]));
         }
@@ -470,7 +492,8 @@ export function createCargoApi({
         if (req.method === 'GET') {
           scope('read');
           const q = query(url, ['limit', 'cursor', 'view']);
-          return reply(res, 200, await shipments.list(tenant, q.limit, q.cursor, url.searchParams.get('view') ?? undefined));
+          const result = await shipments.list(tenant, q.limit, q.cursor, url.searchParams.get('view') ?? undefined);
+          return reply(res, 200, restrictedRead ? {...result,shipments:result.shipments.map(shipmentSummary)} : result);
         }
         if (req.method === 'POST') {
           scope('shipments');
@@ -490,11 +513,13 @@ export function createCargoApi({
             query(url, ['base_revision','target_revision']);
             const ids = ['base_revision','target_revision'].map(key => uuid(url.searchParams.get(key)));
             if (ids[0] === ids[1]) throw new ApiError(400, 'choose two different revisions');
-            return reply(res, 200, await roadRoutes.read(keys, 'compare', ids));
+            const result = await roadRoutes.read(keys, 'compare', ids);
+            return reply(res, 200, restrictedRead ? routeSummary(result) : result);
           }
           query(url, []);
           const action = !segment ? 'list' : segment === 'active' ? 'active' : 'detail';
-          return reply(res, 200, await roadRoutes.read(keys, action, action === 'detail' ? [uuid(segment)] : []));
+          const result = await roadRoutes.read(keys, action, action === 'detail' ? [uuid(segment)] : []);
+          return reply(res, 200, restrictedRead ? routeSummary(result) : result);
         }
         if (req.method !== 'POST' || (segment && !transition)) throw new ApiError(405, 'method not allowed');
         scope('shipments');
@@ -537,18 +562,14 @@ export function createCargoApi({
           if (action === 'events') {
             for (const k of url.searchParams.keys())
               if (!['after', 'limit'].includes(k)) throw new ApiError(400, 'invalid query');
-            return reply(
-              res,
-              200,
-              await shipments.events(
-                tenant,
-                id,
-                Number(url.searchParams.get('after') ?? 0),
-                Number(url.searchParams.get('limit') ?? 100)
-              )
-            );
+            const result = await shipments.events(tenant,id,
+              Number(url.searchParams.get('after') ?? 0), Number(url.searchParams.get('limit') ?? 100));
+            return reply(res, 200, restrictedRead ? {...result,events:result.events.map(eventSummary)} : result);
           }
-          if (!action) return reply(res, 200, await shipments.detail(tenant, id));
+          if (!action) {
+            const result = await shipments.detail(tenant,id);
+            return reply(res, 200, restrictedRead ? shipmentSummary(result) : result);
+          }
         }
         if (req.method === 'PATCH' && !action) {
           scope('shipments');

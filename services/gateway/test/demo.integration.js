@@ -115,7 +115,7 @@ test('Demo CLI creates one synthetic Viewer and rotates and disables access with
   assert.ok(results.data.proofs.every(p => p.status === 'verified' && p.verification === 'TEST_ONLY' && p.on_chain_verified === false));
   assert.equal((await call('/v1/integritas/proofs',{...logged,data:{}})).status,403);
   assert.equal((await call('/v1/integritas/proofs/'+results.data.proofs[0].id+'/verify',{cookie:logged.cookie,data:{}})).status,403);
-  assert.equal((await call('/v1/integritas/proofs/'+results.data.proofs[0].id+'/verify',{...logged,data:{}})).status,200);
+  assert.equal((await call('/v1/integritas/proofs/'+results.data.proofs[0].id+'/verify',{...logged,data:{}})).status,403);
   const lite = await (await fetch(origin+'/app/')).text();
   const core = await (await fetch(origin+'/app/core')).text();
   assert.match(lite,/data-customer-demo="true"/);
@@ -133,7 +133,9 @@ test('Demo CLI creates one synthetic Viewer and rotates and disables access with
   const both = logged.cookie + '; ' + paired.cookie;
   const coreRequest = {cookie:both,extra:{'x-trackium-workspace':'pairing'}};
   assert.equal((await call('/v1/session',coreRequest)).data.tenant_id,other.tenant_id);
-  assert.equal((await call('/v1/proof-publisher',coreRequest)).status,200);
+  const publisher = await call('/v1/proof-publisher',coreRequest);
+  assert.equal(publisher.status,200);
+  assert.deepEqual(Object.keys(publisher.data).sort(),['enabled','network']);
   assert.equal((await call('/v1/session',{cookie:both})).data.tenant_id,demo.tenant_id);
   assert.equal((await call('/v1/proof-publisher',{cookie:both})).status,404);
 
