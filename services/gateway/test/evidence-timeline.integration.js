@@ -28,7 +28,7 @@ test('evidence timeline is scoped, stable and explicit about provenance', async 
   const db = new pg.Pool({ connectionString: url, options: '-c search_path=' + schema });
   const config = {
     ...readConfig({ DATABASE_URL: url, PUBLIC_ORIGIN: 'http://127.0.0.1', ENABLE_WEB_WORKSPACE: 'true',
-      INTEGRITAS_MODE: 'test', CUSTOMER_ACCOUNTS_ENABLED: 'true', CUSTOMER_MAIL_PROVIDER: 'local', ACCOUNT_MAIL_DIRECTORY: directory }),
+      INTEGRITAS_MODE: 'test', ENABLE_LOCAL_NOTIFICATIONS: 'true', CUSTOMER_ACCOUNTS_ENABLED: 'true', CUSTOMER_MAIL_PROVIDER: 'local', ACCOUNT_MAIL_DIRECTORY: directory }),
     host: '127.0.0.1', httpPort: 0, tcpPort: 0
   };
   const runtime = createRuntime(db, config, { worker: false });
