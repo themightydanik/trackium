@@ -46,4 +46,8 @@ test('existing physical pilot owner can pair Core without customer mail or publi
   assert.equal((await f.core('renew',f.signed('renew',{id:created.id,tenant_id:tenant},key))).status,401);
   assert.equal((await f.logistics(grant,key,'GET','/v1/session')).status,401);
   assert.equal((await f.owner(browser,'list')).status,401);
+  // Restoring the pilot entitlement must not silently revive an old installation grant.
+  await f.pool.query('UPDATE customer_demo_pilot SET active=true, changed_at=clock_timestamp() WHERE account_id=$1',
+    [browser.account]);
+  assert.equal((await f.core('renew',f.signed('renew',{id:created.id,tenant_id:tenant},key))).status,401);
 });
