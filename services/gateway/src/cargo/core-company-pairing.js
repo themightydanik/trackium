@@ -40,7 +40,7 @@ async function revokeGrant(db, origin, tenant, id, actor = null) {
 }
 
 export async function manageCoreCompany(pool, origin, identity, operation, input) {
-  if (identity?.role !== 'owner' || identity.demo || !identity.tenant_id)
+  if (identity?.role !== 'owner' || (identity.demo && !identity.pilot) || !identity.tenant_id)
     throw new ApiError(403, 'Company owner required');
   const keys = ['tenant_id'];
   if (!['create','list'].includes(operation)) keys.push('id');
@@ -112,7 +112,7 @@ async function issue(db,row,state) {
 }
 
 export function createCoreCompanyPairing(pool, config) {
-  if (!config.webEnabled || !config.customerMail || config.demoEnabled)
+  if (!config.webEnabled || (config.demoEnabled ? !config.pilotEnabled : !config.customerMail))
     throw new Error('Company QR pairing requires the web workspace and customer accounts');
   const origin = coreCompanyOrigin(config.publicOrigin);
   const audience = 'trackium:core-company:v2:' + origin;
@@ -177,7 +177,9 @@ export function createCoreCompanyPairing(pool, config) {
         }
         if (row?.key_sha256 !== keyHash) throw denied();
         if (operation === 'claim' && row.state !== 'approved') throw unavailable();
-        if (!await currentCoreCompanyPrincipal(db,id,tenant,true)) throw denied();
+        const principal = await currentCoreCompanyPrincipal(db,id,tenant,true);
+        if (!principal || Boolean(principal.demo) !== Boolean(config.demoEnabled) ||
+            (config.demoEnabled && !principal.pilot)) throw denied();
         if (operation === 'claim') {
           const {rows:[previous]} = await db.query(`SELECT id FROM core_company_invitations
             WHERE tenant_id=$1 AND origin=$2 AND key_sha256=$3 AND state='claimed' FOR UPDATE`,
@@ -224,6 +226,8 @@ export function createCoreCompanyPairing(pool, config) {
       signature:req.headers['x-trackium-core-signature'],payload
     },'request',audience);
     const row = await currentCoreCompanyPrincipal(pool,id,tenant);
+    if (!row || Boolean(row.demo) !== Boolean(config.demoEnabled) ||
+        (config.demoEnabled && !row.pilot)) throw denied();
     if (row?.state !== 'claimed' || row.origin !== origin || row.key_sha256 !== keyHash ||
         row.session_hash !== hash(session) || !row.session_live)
       throw denied();
@@ -231,6 +235,7 @@ export function createCoreCompanyPairing(pool, config) {
     return req.coreCompanyIdentity = {
       kind:'core-company',customer:true,role:'owner',id,tenant_id:tenant,
       account_id:row.approved_account_id,expires_at:row.session_expires_at,scopes,
+      demo:Boolean(row.demo),pilot:Boolean(row.pilot),
       can_enroll_aovx:row.can_enroll_aovx,
       device_activation:config.deviceActivationEnabled === true
     };
