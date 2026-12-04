@@ -45,6 +45,31 @@ unrevoked grants on the same origin. A public-origin change requires pairing
 again and a controlled administrative review of old-origin grants before
 restoring that origin.
 
+## Existing physical pilot account (closed registration)
+
+For the single manually provisioned `customer_demo` account, no public signup or
+mail provider is required. Set `CUSTOMER_DEMO_ENABLED=true`,
+`CUSTOMER_DEMO_PILOT_ENABLED=true` and `CORE_COMPANY_PAIRING_ENABLED=true`
+on a workspace deployment using the existing verified pilot owner and company.
+Do **not** set `CUSTOMER_ACCOUNTS_ENABLED=true` merely to enable pairing.
+Keep public registration and recovery off.
+
+The owner must have a live browser session, `customer_members.role='owner'`,
+an enabled `customer_demo` entry, and an **active** `customer_demo_pilot`
+entry for the same tenant. Every Core claim, renewal, and authenticated request
+rechecks the owner membership epoch and live pilot state. A new pilot promotion
+does not resurrect grants issued before its `changed_at` timestamp; generate
+and approve a new QR after re-promotion. The Core grant retains demo restrictions,
+including disabled proof-publisher endpoints. To revoke one device, use the
+owner's connected-devices view; to disable all pilot grants, revoke pilot status
+or turn off the feature flag.
+
+Ordinary demo viewers cannot create or approve invitations. This is a temporary
+pilot path, **not** production customer-account provisioning or an alternate
+Mainnet publication authority. Do not deploy a mode change without checking
+active pilot ownership, service readiness, TLS, and rollback on the intended
+Gateway.
+
 ## Android integration contract
 
 The scanner receives a UTF-8 JSON object. Require this exact type and version

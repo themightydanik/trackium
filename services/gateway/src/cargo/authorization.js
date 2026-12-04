@@ -17,13 +17,19 @@ export const coreCompanyScopes = Object.freeze([...customerScopes('owner'),'admi
 export async function currentCoreCompanyPrincipal(db, id, tenant, lock = false) {
   const {rows:[principal]} = await db.query(
     `SELECT i.*,m.assignment_epoch,i.session_expires_at>clock_timestamp() AS session_live,
+       (d.account_id IS NOT NULL) AS demo,
+       (d.enabled AND COALESCE(p.active,false) AND p.tenant_id=i.tenant_id) AS pilot,
        EXISTS (SELECT 1 FROM customer_aovx_approvals x WHERE x.tenant_id=i.tenant_id) AS can_enroll_aovx
      FROM core_company_invitations i
      JOIN customer_members m ON m.tenant_id=i.tenant_id AND m.account_id=i.approved_account_id
      JOIN customer_accounts a ON a.id=m.account_id
+     LEFT JOIN customer_demo d ON d.account_id=a.id
+     LEFT JOIN customer_demo_pilot p ON p.account_id=d.account_id
      WHERE i.id=$1 AND i.tenant_id=$2 AND m.role='owner' AND a.verified_at IS NOT NULL
        AND i.approval_membership_epoch=m.assignment_epoch
-       AND NOT EXISTS (SELECT 1 FROM customer_demo d WHERE d.account_id=a.id)
+       AND (d.account_id IS NULL OR
+            (d.enabled AND p.active AND p.tenant_id=i.tenant_id
+             AND i.created_at>=p.changed_at))
      ${lock ? 'FOR SHARE OF i,m,a' : ''}`, [id,tenant]);
   return principal;
 }

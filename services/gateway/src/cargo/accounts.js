@@ -85,7 +85,8 @@ export function createAccounts(pool, config, pairing, telemetry, mail) {
     if (result.demo) delete result.email;
     return { ...result, csrf: csrf(raw), kind: 'session', customer: true,
       scopes: customerScopes(result.role),
-      core_company_pairing: config.coreCompanyPairingEnabled === true && !result.demo && result.role === 'owner',
+      core_company_pairing: config.coreCompanyPairingEnabled === true &&
+        (!result.demo || (pilotEnabled && result.pilot)) && result.role === 'owner',
       core_device_access: config.coreDeviceAccessEnabled === true && (!demoMode || result.pilot) && result.role === 'owner',
       device_activation: config.deviceActivationEnabled === true && !demoMode && result.role === 'owner',
       simulation_enabled: false };
@@ -141,7 +142,8 @@ export function createAccounts(pool, config, pairing, telemetry, mail) {
         throw new ApiError(404, 'Account operation not found');
       const companyPairing = /^core-company-(create|list|cancel|approve|reject|revoke)$/.exec(action);
       if (write && companyPairing) {
-        if (!config.coreCompanyPairingEnabled || demoMode) throw new ApiError(404,'Account operation not found');
+        if (!config.coreCompanyPairingEnabled || (demoMode && !pilotEnabled))
+          throw new ApiError(404,'Account operation not found');
         const identity = await authenticated(req,true);
         if (identity.role !== 'owner' || req.headers.authorization) throw new ApiError(403,'Company owner required');
         const operation = companyPairing[1];
