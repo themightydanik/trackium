@@ -28,7 +28,8 @@ export async function currentCoreCompanyPrincipal(db, id, tenant, lock = false) 
      WHERE i.id=$1 AND i.tenant_id=$2 AND m.role='owner' AND a.verified_at IS NOT NULL
        AND i.approval_membership_epoch=m.assignment_epoch
        AND (d.account_id IS NULL OR
-            (d.enabled AND p.active AND p.tenant_id=i.tenant_id))
+            (d.enabled AND p.active AND p.tenant_id=i.tenant_id
+             AND i.created_at>=p.changed_at))
      ${lock ? 'FOR SHARE OF i,m,a' : ''}`, [id,tenant]);
   return principal;
 }
